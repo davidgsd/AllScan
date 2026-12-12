@@ -128,6 +128,9 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 3. Other features that are highly requested or that seem like a good idea
 
 # Release Notes
+**v1.07 2026-12-11**<br>
+Refactored CSS files with help from Claude. This should not affect any app functionality, and no update is needed, but the CSS files are now 22% smaller in total size.
+
 **v1.06 2026-11-19**<br>
 Add Scheduled Connections feature contributed by KJ5EVH. A new Schedule button on the main page enables Connect, Monitor, and Disconnect actions to be automatically executed at specified times and days, and results are shown in the status message area. The feature is disabled by default and can be enabled by Admin users with the Scheduled Connects cfg on the Cfgs page, which adds a once-per-minute cron entry for the web server user. See the Scheduled Connects section above for details.
 
