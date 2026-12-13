@@ -130,6 +130,9 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 3. Other features that are highly requested or that seem like a good idea
 
 # Release Notes
+**v1.09 2026-12-13**<br>
+First step of refactoring and optimization of JavaScript code with help from Claude. This should not affect any app functionality but the JS files are now ~15% smaller in total size.
+
 **v1.08 2026-12-13**<br>
 Add 'Keyed' column to the Favorites Table. This shows the ASL Stats keytime value, which is how long ago the node's receiver was last keyed.
 

@@ -1,4 +1,9 @@
-var simple = {
+// AllScan TouchGUI script. The only function PHP calls is simpleInit() (body onload).
+(function() {
+'use strict';
+
+const $ = id => document.getElementById(id);
+const simple = {
 	source: null,
 	channels: [],
 	channelByNode: {},
@@ -7,62 +12,45 @@ var simple = {
 	canModify: false,
 	autodiscDefault: true,
 	autodisc: true,
-	autodiscBtn: null,
 	autodiscStorageKey: '',
 	baseUrl: '',
 	loginUrl: '',
 	localNode: '',
-	statmsg: null,
-	scanmsg: null,
-	statusPanel: null,
-	statusLabel: null,
-	statusDetail: null,
-	warningPanel: null,
-	warningDetail: null,
-	readonlyPanel: null,
-	loginBtn: null,
-	disconnectBtn: null,
-	disconnectAllBtn: null,
-	channelsViewport: null,
-	channelsGrid: null,
-	scrollUpBtn: null,
-	scrollDownBtn: null,
 	statsTmr: null,
-	statsReq: null,
 	statsIndex: 0,
-	txCnt: {},
-	txTim: {},
-	txTT: {},
-	txAvg: {},
-	retryTmr: null
+	retryTmr: null,
+	// Per-node Tx activity tracking: keyup count, last sample time, total Tx time, rolling average
+	txCnt: {}, txTim: {}, txTT: {}, txAvg: {}
 };
+// DOM elements, looked up in simpleInit()
+const el = {};
+const ELEMENT_IDS = ['statmsg', 'scanmsg', 'statusPanel', 'statusLabel', 'statusDetail', 'warningPanel', 'warningDetail',
+	'readonlyPanel', 'loginBtn', 'disconnectBtn', 'disconnectAllBtn', 'autodiscBtn', 'channelsViewport', 'channelsGrid',
+	'scrollUpBtn', 'scrollDownBtn'];
+
+// POST url-encoded data. cb(status, responseText) is called when done; status is 0 if the request failed.
+function post(url, data, cb) {
+	fetch(url, {
+		method: 'POST',
+		headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+		body: new URLSearchParams(data).toString()
+	})
+		.then(r => r.text().then(text => [r.status, text]))
+		.catch(() => [0, ''])
+		.then(([status, text]) => cb(status, text));
+}
 
 function simpleInit() {
-	var cfg = window.simpleConfig || {};
+	const cfg = window.simpleConfig || {};
 	simple.channels = cfg.channels || [];
 	simple.canModify = !!cfg.canModify;
 	simple.autodiscDefault = cfg.autodiscDefault !== false;
 	simple.baseUrl = cfg.baseUrl || '';
 	simple.loginUrl = cfg.loginUrl || (simple.baseUrl + '/user/');
 	simple.localNode = cfg.localNode || '';
-	simple.statmsg = document.getElementById('statmsg');
-	simple.scanmsg = document.getElementById('scanmsg');
-	simple.statusPanel = document.getElementById('statusPanel');
-	simple.statusLabel = document.getElementById('statusLabel');
-	simple.statusDetail = document.getElementById('statusDetail');
-	simple.warningPanel = document.getElementById('warningPanel');
-	simple.warningDetail = document.getElementById('warningDetail');
-	simple.readonlyPanel = document.getElementById('readonlyPanel');
-	simple.loginBtn = document.getElementById('loginBtn');
-	simple.disconnectBtn = document.getElementById('disconnectBtn');
-	simple.autodiscBtn = document.getElementById('autodiscBtn');
+	ELEMENT_IDS.forEach(id => el[id] = $(id));
 	simple.autodiscStorageKey = 'allscan.autodisc.' + simple.localNode;
 	initAutodiscPreference();
-	simple.disconnectAllBtn = document.getElementById('disconnectAllBtn');
-	simple.channelsViewport = document.getElementById('channelsViewport');
-	simple.channelsGrid = document.getElementById('channelsGrid');
-	simple.scrollUpBtn = document.getElementById('scrollUpBtn');
-	simple.scrollDownBtn = document.getElementById('scrollDownBtn');
 
 	if(cfg.startupMessages)
 		statMsg(cfg.startupMessages);
@@ -75,71 +63,54 @@ function simpleInit() {
 }
 
 function bindControls() {
-	simple.autodiscBtn.addEventListener('click', toggleAutodiscPreference);
+	el.autodiscBtn.addEventListener('click', toggleAutodiscPreference);
 	window.addEventListener('storage', handleAutodiscStorage);
-	simple.disconnectBtn.addEventListener('click', function() {
+	el.disconnectBtn.addEventListener('click', () => {
 		if(simple.currentNode)
 			disconnectNode(simple.currentNode);
 	});
-	simple.disconnectAllBtn.addEventListener('click', function() {
-		disconnectLocalNodes();
-	});
-	simple.loginBtn.addEventListener('click', function() {
-		window.location.href = simple.loginUrl;
-	});
-	simple.scrollUpBtn.addEventListener('click', function() {
-		scrollChannels(-1);
-	});
-	simple.scrollDownBtn.addEventListener('click', function() {
-		scrollChannels(1);
-	});
-	simple.channelsViewport.addEventListener('scroll', updateScrollButtons);
+	el.disconnectAllBtn.addEventListener('click', disconnectLocalNodes);
+	el.loginBtn.addEventListener('click', () => { window.location.href = simple.loginUrl; });
+	el.scrollUpBtn.addEventListener('click', () => scrollChannels(-1));
+	el.scrollDownBtn.addEventListener('click', () => scrollChannels(1));
+	el.channelsViewport.addEventListener('scroll', updateScrollButtons);
 	window.addEventListener('resize', updateScrollButtons);
-	window.addEventListener('beforeunload', closeEventSource);
-	window.addEventListener('beforeunload', closeChannelStats);
+	window.addEventListener('beforeunload', () => {
+		closeEventSource();
+		closeChannelStats();
+	});
 }
 
 function updateReadOnlyPanel() {
-	if(simple.canModify)
-		simple.readonlyPanel.classList.add('hidden');
-	else
-		simple.readonlyPanel.classList.remove('hidden');
+	el.readonlyPanel.classList.toggle('hidden', simple.canModify);
 }
 
 function renderChannels() {
 	simple.channelByNode = {};
-	simple.channelsGrid.innerHTML = '';
+	el.channelsGrid.innerHTML = '';
 	if(!simple.channels.length) {
-		simple.channelsGrid.innerHTML = '<div class="empty-channels">No channels configured</div>';
+		el.channelsGrid.innerHTML = '<div class="empty-channels">No channels configured</div>';
 		return;
 	}
-	simple.channels.forEach(function(channel, i) {
-		var btn = document.createElement('button');
+	simple.channels.forEach((channel, i) => {
+		const btn = document.createElement('button');
 		btn.type = 'button';
 		btn.className = 'channel-btn';
 		btn.dataset.node = channel.node;
 		btn.disabled = !simple.canModify;
-		// AllScan Mods: TouchGUI callsign-first card content v1.46.
-		// AllScan Mods: TouchGUI three-row card data v1.52.
+		// Card rows: callsign meta, description, name, location
 		btn.innerHTML = '<span class="channel-side"><span class="channel-index">' + (i + 1) + '</span>'
 			+ '<span class="channel-stats"><span class="channel-rx">—</span><span class="channel-lcnt">—</span></span></span>'
 			+ '<span class="channel-content"><span class="channel-meta">' + escapeHtml(channelMeta(channel)) + '</span>'
 			+ '<span class="channel-description">' + escapeHtml(channelDescription(channel)) + '</span>'
 			+ '<span class="channel-note"><span class="channel-note-name">' + escapeHtml(channelNote(channel)) + '</span>'
 			+ '<span class="channel-location">' + escapeHtml(channelLocation(channel)) + '</span></span></span>';
-		requestAnimationFrame(function() {
-			fitChannelMeta(btn);
-			fitChannelDescription(btn);
-			fitChannelLabel(btn);
-		});
-
-		btn.addEventListener('click', function() {
-			connectChannel(channel.node);
-		});
+		requestAnimationFrame(() => fitChannelCard(btn));
+		btn.addEventListener('click', () => connectChannel(channel.node));
 		simple.channelByNode[channel.node] = channel;
 		if(channel.activity)
 			applyChannelActivity(btn, channel.activity);
-		simple.channelsGrid.appendChild(btn);
+		el.channelsGrid.appendChild(btn);
 	});
 	updateScrollButtons();
 }
@@ -150,101 +121,85 @@ function initEventSource() {
 		return;
 	}
 	closeEventSource();
-	var url = simple.baseUrl + '/astapi/server.php?nodes=' + encodeURIComponent(simple.localNode);
-	simple.source = new EventSource(url);
+	simple.source = new EventSource(simple.baseUrl + '/astapi/server.php?nodes=' + encodeURIComponent(simple.localNode));
 	simple.source.addEventListener('nodes', handleNodesEvent, false);
 	simple.source.addEventListener('connection', handleConnectionEvent, false);
 	simple.source.addEventListener('errMsg', handleErrMsgEvent, false);
-	simple.source.onerror = function() {
+	simple.source.onerror = () => {
 		statMsg('Event Source error. Retrying...');
-		if(simple.retryTmr !== null)
-			clearTimeout(simple.retryTmr);
+		clearTimeout(simple.retryTmr);
 		simple.retryTmr = setTimeout(initEventSource, 15000);
 	};
 }
 
 function closeEventSource() {
-	if(simple.retryTmr !== null) {
-		clearTimeout(simple.retryTmr);
-		simple.retryTmr = null;
-	}
+	clearTimeout(simple.retryTmr);
+	simple.retryTmr = null;
 	if(simple.source) {
 		simple.source.close();
 		simple.source = null;
 	}
 }
 
-// AllScan Mods: TouchGUI activity colors, Rx%/LCnt, main-table color mapping and rounded value badges v1.18.
 function getChannelStatsNodes() {
-	var nodes = [];
-	simple.channels.forEach(function(channel) {
-		var node = String(channel.node);
-		var number = Number(node);
-		if(number >= 2000 && number < 3000000 && nodes.indexOf(node) < 0)
+	const nodes = [];
+	simple.channels.forEach(channel => {
+		const node = String(channel.node);
+		const number = Number(node);
+		if(number >= 2000 && number < 3000000 && !nodes.includes(node))
 			nodes.push(node);
 	});
 	return nodes;
 }
 
 function getChannelStats() {
-	var nodes = getChannelStatsNodes();
+	const nodes = getChannelStatsNodes();
 	if(!nodes.length)
 		return;
 	if(simple.statsIndex >= nodes.length)
 		simple.statsIndex = 0;
-	var node = nodes[simple.statsIndex++];
-	simple.statsReq = new XMLHttpRequest();
-	simple.statsReq.onreadystatechange = function() {
-		if(simple.statsReq.readyState !== 4)
-			return;
-		var delay = Math.max(2000, Math.ceil(30000 / nodes.length));
-		var responseData = null;
-		if(simple.statsReq.status === 200) {
-			try {
-				var response = JSON.parse(simple.statsReq.responseText);
-				responseData = response.data || null;
-			} catch(e) {}
+	const node = nodes[simple.statsIndex++];
+	post(simple.baseUrl + '/stats/stats.php', {node: node}, (status, text) => {
+		let delay = Math.max(2000, Math.ceil(30000 / nodes.length));
+		let data = null;
+		if(status === 200) {
+			try { data = JSON.parse(text).data || null; } catch(e) {}
 		}
-		if(simple.statsReq.status === 429 || (responseData && responseData.retcode == 429)) {
+		if(status === 429 || (data && data.retcode == 429)) {
 			simple.statsIndex = Math.max(0, simple.statsIndex - 1);
 			delay = 15000;
-		} else if(responseData && responseData.stats && String(responseData.stats.node) === node) {
-			updateChannelActivity(responseData.stats);
-		} else if(simple.statsReq.status !== 200 && simple.statsReq.status !== 0) {
+		} else if(data && data.stats && String(data.stats.node) === node) {
+			updateChannelActivity(data.stats);
+		} else if(status !== 200 && status !== 0) {
 			delay = 15000;
-		} else if(responseData && responseData.retcode != 404) {
+		} else if(data && data.retcode != 404) {
 			delay = 15000;
 		}
 		simple.statsTmr = setTimeout(getChannelStats, delay);
-	};
-	simple.statsReq.open('POST', simple.baseUrl + '/stats/stats.php', true);
-	simple.statsReq.setRequestHeader('Content-type', 'application/x-www-form-urlencoded');
-	simple.statsReq.send('node=' + encodeURIComponent(node));
+	});
 }
 
 function closeChannelStats() {
-	if(simple.statsTmr !== null)
-		clearTimeout(simple.statsTmr);
-	if(simple.statsReq)
-		simple.statsReq.abort();
+	clearTimeout(simple.statsTmr);
 }
 
 function updateChannelActivity(stats) {
-	var node = String(stats.node);
-	var now = Math.floor(Date.now() / 1000);
+	const node = String(stats.node);
+	const now = Math.floor(Date.now() / 1000);
+	// Calculate rolling avg Tx activity indication
 	if(!simple.txCnt[node] || stats.keyups < simple.txCnt[node] || stats.txtime < simple.txTT[node]) {
 		simple.txCnt[node] = stats.keyups;
 		simple.txTim[node] = 0;
 		simple.txTT[node] = stats.txtime;
 		simple.txAvg[node] = 0;
 	}
-	var keyupDelta = stats.keyups - simple.txCnt[node];
-	var txDelta = stats.txtime - simple.txTT[node];
-	var elapsed = now - simple.txTim[node];
+	let keyupDelta = stats.keyups - simple.txCnt[node];
+	let txDelta = stats.txtime - simple.txTT[node];
+	const elapsed = now - simple.txTim[node];
 	if(txDelta > 2 * elapsed || keyupDelta > elapsed / 3)
 		keyupDelta = txDelta = 0;
 	simple.txTim[node] = now;
-	var txPercent = elapsed ? Math.min(100, Math.round(100 * txDelta / elapsed)) : 0;
+	const txPercent = elapsed ? Math.min(100, Math.round(100 * txDelta / elapsed)) : 0;
 	if(stats.keyed == 1)
 		simple.txAvg[node] = 100;
 	else if(simple.txAvg[node] + txPercent > 2)
@@ -253,38 +208,40 @@ function updateChannelActivity(stats) {
 		simple.txAvg[node] = 0;
 	simple.txCnt[node] = stats.keyups;
 	simple.txTT[node] = stats.txtime;
-	var channel = simple.channelByNode[node];
+	const channel = simple.channelByNode[node];
 	if(!channel)
 		return;
-	channel.activity = {active: stats.active == 1, wt: stats.wt == 1, txAverage: simple.txAvg[node], rxPct: stats.busyPct, linkCnt: stats.linkCnt};
-	var button = simple.channelsGrid.querySelector('[data-node="' + node + '"]');
+	channel.activity = {active: stats.active == 1, wt: stats.wt == 1, txAverage: simple.txAvg[node],
+		rxPct: stats.busyPct, linkCnt: stats.linkCnt};
+	const button = el.channelsGrid.querySelector('[data-node="' + node + '"]');
 	if(button)
 		applyChannelActivity(button, channel.activity);
 }
 
+// Stats values are numbers, or '-' (or missing) when the node has no data
+const isNum = v => v !== undefined && v !== null && isFinite(Number(v));
+
 function applyChannelActivity(button, activity) {
-	var keyed = activity.txAverage > 5;
-	var txColor = 'hsl(0,100%,' + convertActivityRange(activity.txAverage, 15, 29) + '%)';
-	var activeColor = activity.wt ? 'hsl(150,50%,20%)' : 'hsl(150,50%,15%)';
-	var rxPct = Number(activity.rxPct);
-	var linkCount = Number(activity.linkCnt);
-	var hasRx = activity.rxPct !== undefined && activity.rxPct !== null && activity.rxPct !== '-' && isFinite(rxPct);
-	var hasLinks = activity.linkCnt !== undefined && activity.linkCnt !== null && activity.linkCnt !== '-' && isFinite(linkCount);
-	var rxColor = hasRx && rxPct > 2 ? 'hsl(125,40%,' + convertActivityRange(2 * rxPct, 10, 30) + '%)' : '';
-	var linkColor = hasLinks && linkCount > 2 ? 'hsl(240,40%,' + convertActivityRange(3 * linkCount, 15, 30) + '%)' : '';
-	var index = button.querySelector('.channel-index');
-	var rx = button.querySelector('.channel-rx');
-	var links = button.querySelector('.channel-lcnt');
-	if(index)
-		index.style.backgroundColor = keyed ? txColor : (activity.active ? activeColor : 'transparent');
-	if(rx)
+	const keyed = activity.txAverage > 5;
+	const hasRx = isNum(activity.rxPct);
+	const hasLinks = isNum(activity.linkCnt);
+	const rxPct = Number(activity.rxPct);
+	const linkCount = Number(activity.linkCnt);
+	const index = button.querySelector('.channel-index');
+	const rx = button.querySelector('.channel-rx');
+	const links = button.querySelector('.channel-lcnt');
+	if(index) {
+		index.style.backgroundColor = keyed ? 'hsl(0,100%,' + convertActivityRange(activity.txAverage, 15, 29) + '%)'
+			: (activity.active ? (activity.wt ? 'hsl(150,50%,20%)' : 'hsl(150,50%,15%)') : 'transparent');
+	}
+	if(rx) {
 		rx.textContent = hasRx ? String(activity.rxPct) + '%' : '—';
-	if(rx)
-		rx.style.backgroundColor = rxColor;
-	if(links)
+		rx.style.backgroundColor = hasRx && rxPct > 2 ? 'hsl(125,40%,' + convertActivityRange(2 * rxPct, 10, 30) + '%)' : '';
+	}
+	if(links) {
 		links.textContent = activity.linkCnt === undefined || activity.linkCnt === null ? '—' : String(activity.linkCnt);
-	if(links)
-		links.style.backgroundColor = linkColor;
+		links.style.backgroundColor = hasLinks && linkCount > 2 ? 'hsl(240,40%,' + convertActivityRange(3 * linkCount, 15, 30) + '%)' : '';
+	}
 	button.dataset.activity = keyed ? 'keyed' : (activity.active ? (activity.wt ? 'active-wt' : 'active') : 'idle');
 	button.style.backgroundColor = '';
 }
@@ -298,35 +255,27 @@ function convertActivityRange(value, min, max) {
 }
 
 function handleConnectionEvent(event) {
-	var data = JSON.parse(event.data);
+	const data = JSON.parse(event.data);
 	if(data.status)
 		statMsg(data.status);
 }
 
 function handleErrMsgEvent(event) {
-	var data = JSON.parse(event.data);
-	statMsg('ERROR: ' + data.status);
+	statMsg('ERROR: ' + JSON.parse(event.data).status);
 }
 
 function handleNodesEvent(event) {
-	var tabledata = JSON.parse(event.data);
-	var nodeData = tabledata[simple.localNode];
+	const nodeData = JSON.parse(event.data)[simple.localNode];
 	if(!nodeData)
 		return;
-	var directNodes = [];
-	var keyed = false;
-	var txKeyed = false;
-	var connecting = false;
-	var connectingNode = '';
-
-	nodeData.remote_nodes.forEach(function(row) {
+	let directNodes = [];
+	let keyed = false, txKeyed = false, connecting = false, connectingNode = '';
+	nodeData.remote_nodes.forEach(row => {
 		if(row.cos_keyed == 1)
 			keyed = true;
 		if(row.tx_keyed == 1)
 			txKeyed = true;
-		if(row.info === 'NO CONNECTION')
-			return;
-		if(row.node == 1)
+		if(row.info === 'NO CONNECTION' || row.node == 1)
 			return;
 		if(row.node)
 			directNodes.push(String(row.node));
@@ -335,34 +284,25 @@ function handleNodesEvent(event) {
 			connectingNode = String(row.node);
 		}
 	});
-
 	directNodes = unique(directNodes);
 	simple.connectedNodes = directNodes;
 	updateState(directNodes, keyed, txKeyed, connecting, connectingNode);
 }
 
 function updateState(directNodes, keyed, txKeyed, connecting, connectingNode) {
-	var activeNode = '';
-	directNodes.some(function(node) {
-		if(simple.channelByNode[node]) {
-			activeNode = node;
-			return true;
-		}
-		return false;
-	});
+	// The first connected node that is one of our channels is the active channel
+	const activeNode = directNodes.find(node => simple.channelByNode[node]) || '';
 	simple.currentNode = activeNode;
 	updateChannelButtons(activeNode);
 
-	var extras = directNodes.filter(function(node) {
-		return node !== activeNode;
-	});
-	var hasExternalOnly = !activeNode && directNodes.length > 0;
-	var hasExtras = extras.length > 0 || hasExternalOnly;
-	var label = 'Idle';
-	var state = 'idle';
-	var detail = hasExternalOnly ? 'Only unlisted node(s) connected.' : 'Tap a channel to connect.';
+	const extras = directNodes.filter(node => node !== activeNode);
+	const hasExternalOnly = !activeNode && directNodes.length > 0;
+	const hasExtras = extras.length > 0 || hasExternalOnly;
+	let label = 'Idle';
+	let state = 'idle';
+	let detail = hasExternalOnly ? 'Only unlisted node(s) connected.' : 'Tap a channel to connect.';
 
-	var statusNode = connectingNode || activeNode;
+	const statusNode = connectingNode || activeNode;
 	if(statusNode) {
 		if(txKeyed && keyed)
 			label = 'COS & PTT Keyed';
@@ -377,35 +317,30 @@ function updateState(directNodes, keyed, txKeyed, connecting, connectingNode) {
 	}
 
 	setStatus(label, detail, state);
-	updateWarning(hasExtras, activeNode, extras, directNodes);
-	simple.disconnectBtn.disabled = !simple.canModify || !activeNode || hasExtras;
+	updateWarning(hasExtras, directNodes);
+	el.disconnectBtn.disabled = !simple.canModify || !activeNode || hasExtras;
 }
 
 function setStatus(label, detail, state) {
-	simple.statusLabel.textContent = label;
-	simple.statusDetail.textContent = detail;
-	simple.statusPanel.className = 'status-panel state-' + state;
+	el.statusLabel.textContent = label;
+	el.statusDetail.textContent = detail;
+	el.statusPanel.className = 'status-panel state-' + state;
 	document.title = label + ' - AllScan TouchGUI';
 }
 
-function updateWarning(show, activeNode, extras, directNodes) {
-	if(!show) {
-		simple.warningPanel.classList.add('hidden');
+function updateWarning(show, directNodes) {
+	el.warningPanel.classList.toggle('hidden', !show);
+	if(!show)
 		return;
-	}
-	simple.warningDetail.textContent = directNodes.length
-		? 'Connected node(s): ' + directNodes.join(', ')
-		: 'Nodes are connected.';
-	simple.warningPanel.classList.remove('hidden');
-	simple.disconnectAllBtn.disabled = !simple.canModify;
+	el.warningDetail.textContent = directNodes.length ? 'Connected node(s): ' + directNodes.join(', ') : 'Nodes are connected.';
+	el.disconnectAllBtn.disabled = !simple.canModify;
 }
 
 function updateChannelButtons(activeNode) {
-	var buttons = simple.channelsGrid.querySelectorAll('.channel-btn');
-	buttons.forEach(function(btn) {
-		var node = btn.dataset.node;
+	el.channelsGrid.querySelectorAll('.channel-btn').forEach(btn => {
+		const node = btn.dataset.node;
 		btn.classList.toggle('active', node === activeNode);
-		btn.classList.toggle('connected-extra', simple.connectedNodes.indexOf(node) >= 0 && node !== activeNode);
+		btn.classList.toggle('connected-extra', simple.connectedNodes.includes(node) && node !== activeNode);
 	});
 }
 
@@ -413,166 +348,224 @@ function connectChannel(node) {
 	if(!simple.canModify)
 		return;
 	statMsg('Connecting to channel ' + node + '...');
-	sendControl('remotenode=' + encodeURIComponent(node)
-		+ '&perm=false&button=connect&localnode=' + encodeURIComponent(simple.localNode)
-		+ '&autodisc=' + simple.autodisc);
+	sendControl({remotenode: node, perm: 'false', button: 'connect', localnode: simple.localNode, autodisc: simple.autodisc});
 }
 
 function disconnectNode(node) {
 	if(!simple.canModify)
 		return;
-	var label = node === '0' ? 'Disconnecting all nodes...' : 'Disconnecting ' + node + '...';
-	statMsg(label);
-	sendControl('remotenode=' + encodeURIComponent(node)
-		+ '&perm=false&button=disconnect&localnode=' + encodeURIComponent(simple.localNode));
+	statMsg(node === '0' ? 'Disconnecting all nodes...' : 'Disconnecting ' + node + '...');
+	sendControl({remotenode: node, perm: 'false', button: 'disconnect', localnode: simple.localNode});
 }
 
 function disconnectLocalNodes() {
 	if(!simple.canModify || !simple.connectedNodes.length)
 		return;
 	statMsg('Disconnecting locally connected node(s): ' + simple.connectedNodes.join(', ') + '...');
-	sendControl('remotenode=0&perm=false&button=disconnect&localnode=' + encodeURIComponent(simple.localNode));
+	sendControl({remotenode: '0', perm: 'false', button: 'disconnect', localnode: simple.localNode});
 }
 
-function sendControl(parms) {
-	var xhr = new XMLHttpRequest();
-	xhr.onreadystatechange = function() {
-		if(xhr.readyState !== 4)
-			return;
-		if(xhr.status === 200)
-			statMsg(xhr.responseText);
-		else
-			statMsg('Control request failed: HTTP ' + xhr.status);
-	};
-	xhr.open('POST', simple.baseUrl + '/astapi/connect.php', true);
-	xhr.setRequestHeader('Content-type', 'application/x-www-form-urlencoded');
-	xhr.send(parms);
+function sendControl(data) {
+	post(simple.baseUrl + '/astapi/connect.php', data, (status, text) =>
+		statMsg(status === 200 ? text : 'Control request failed: HTTP ' + status));
 }
 
 function scrollChannels(direction) {
-	var amount = Math.max(120, Math.floor(simple.channelsViewport.clientHeight * 0.85));
-	simple.channelsViewport.scrollBy({top: direction * amount, behavior: 'smooth'});
+	const amount = Math.max(120, Math.floor(el.channelsViewport.clientHeight * 0.85));
+	el.channelsViewport.scrollBy({top: direction * amount, behavior: 'smooth'});
 }
 
 function updateScrollButtons() {
-	var vp = simple.channelsViewport;
-	var canScroll = vp.scrollHeight > vp.clientHeight + 2;
-	simple.scrollUpBtn.disabled = !canScroll || vp.scrollTop <= 1;
-	simple.scrollDownBtn.disabled = !canScroll || vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 1;
+	const vp = el.channelsViewport;
+	const canScroll = vp.scrollHeight > vp.clientHeight + 2;
+	el.scrollUpBtn.disabled = !canScroll || vp.scrollTop <= 1;
+	el.scrollDownBtn.disabled = !canScroll || vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 1;
 }
 
+// Shorten the multi-line ASL Ver / channel driver settings status message to two lines
 function formatTouchguiStatusMessage(msg) {
 	if(typeof msg !== 'string' || msg.indexOf('ASL Ver:') !== 0)
 		return msg;
-	var lines = msg.split(/<br\s*\/?\s*>/i);
-	lines = lines.map(function(line) { return line.trim(); });
+	const lines = msg.split(/<br\s*\/?\s*>/i).map(line => line.trim());
 	if(lines.length < 3)
 		return msg;
-	var settingsIndex = lines.indexOf('Channel driver settings:');
+	const settingsIndex = lines.indexOf('Channel driver settings:');
 	if(settingsIndex < 0 || settingsIndex === lines.length - 1)
 		return msg;
-	var settings = lines.slice(settingsIndex + 1).filter(function(line) { return line !== ''; }).map(function(line) {
-		return line.replace(/ Level currently set to /, ' ');
-	});
+	const settings = lines.slice(settingsIndex + 1).filter(line => line !== '')
+		.map(line => line.replace(/ Level currently set to /, ' '));
 	if(!settings.length)
 		return msg;
 	return lines.slice(0, settingsIndex).join(' - ') + '<br>Channel settings: ' + settings.join(' | ');
 }
 
 function statMsg(msg) {
-	if(!simple.statmsg || !msg)
+	if(!el.statmsg || !msg)
 		return;
-	simple.statmsg.innerHTML = formatTouchguiStatusMessage(msg);
+	el.statmsg.innerHTML = formatTouchguiStatusMessage(msg);
 }
 
-// AllScan Mods: TouchGUI connected banner callsign v1.51.
+// ---- Channel card text. Each card shows: [node - call], description, name, location ----
+
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Collapse repeated spaces and trim separators from both ends
+const tidy = s => s.replace(/\s{2,}/g, ' ').replace(/^[\s,;:.()]+|[\s,;:.()]+$/g, '').trim();
+// Remove every match of pattern from text. Pattern group 1 is the leading separator, which is kept if it has text.
+const dropToken = (text, pattern) => text.replace(pattern, (match, prefix) => prefix && prefix.trim() ? prefix : '');
+const usPair = (a, b) => (a === 'us' && b === 'usa') || (a === 'usa' && b === 'us');
+
+// Banner text for the connected channel
 function channelTitle(node) {
-	var channel = simple.channelByNode[node];
+	const channel = simple.channelByNode[node];
 	if(!channel)
 		return 'Node ' + node;
-	var nodeCall = String(node);
+	let nodeCall = String(node);
 	if(channel.call)
 		nodeCall += ' - ' + String(channel.call).trim();
 	return channelLabel(channel) + ' (' + nodeCall + ')';
 }
 
-// AllScan Mods: TouchGUI matching callsign removal v1.18.
+// Friendly label with the node number and callsign removed
 function channelLabel(channel) {
-	var callsign = channel.call ? String(channel.call).trim() : '';
-	function cleanLabel(text) {
+	const callsign = channel.call ? String(channel.call).trim() : '';
+	const clean = text => {
 		text = String(text || '');
-		if(channel.node) {
-			var nodePat = new RegExp('(^|[\\s,;:-]+)' + escapeRegExp(channel.node) + '([\\s,;:-]*$|(?=[\\s,;:-]+))', 'g');
-			text = text.replace(nodePat, function(match, prefix) {
-				return prefix && prefix.trim() ? prefix : '';
-			});
-		}
-		if(callsign) {
-			var callPat = new RegExp('(^|[\\s,;:.()]+)' + escapeRegExp(callsign) + '(?=$|[\\s,;:.()]+)', 'gi');
-			text = text.replace(callPat, function(match, prefix) {
-				return prefix && prefix.trim() ? prefix : '';
-			});
-		}
-		return text.replace(/\s{2,}/g, ' ').replace(/^[\s,;:.()]+|[\s,;:.()]+$/g, '').trim();
-	}
-	var label = cleanLabel(channel.label || channel.name || '');
-	if(!label)
-		label = cleanLabel(channel.desc);
-	if(!label)
-		label = cleanLabel(channel.loc);
-	return label || channel.node || '';
+		if(channel.node)
+			text = dropToken(text, new RegExp('(^|[\\s,;:-]+)' + escapeRegExp(channel.node) + '([\\s,;:-]*$|(?=[\\s,;:-]+))', 'g'));
+		if(callsign)
+			text = dropToken(text, new RegExp('(^|[\\s,;:.()]+)' + escapeRegExp(callsign) + '(?=$|[\\s,;:.()]+)', 'gi'));
+		return tidy(text);
+	};
+	return clean(channel.label || channel.name || '') || clean(channel.desc) || clean(channel.loc) || channel.node || '';
 }
-// AllScan Mods: TouchGUI row text width fit v1.53.
+
+function channelDescription(channel) {
+	let description = String(channel.desc || '').trim();
+	const location = String(channel.loc || '').trim();
+	const country = value => String(value || '').replace(/[^a-z]/gi, '').toUpperCase();
+	const isUS = c => c === 'US' || c === 'USA';
+	const descMatch = description.match(/(?:^|[^a-z])(U\.?S\.?A?\.?)\.?$/i);
+	const locationMatch = location.match(/(?:^|[^a-z])(U\.?S\.?A?\.?)\.?($|[^a-z])/i);
+	// Drop a trailing US/USA that the location row already shows
+	if(isUS(descMatch ? country(descMatch[1]) : '') && isUS(locationMatch ? country(locationMatch[1]) : ''))
+		description = description.replace(/[\s,;:-]*U\.?S\.?A?\.?\.?$/i, '');
+	return tidy(description);
+}
+
+function channelLocation(channel) {
+	return String(channel.loc || '').trim();
+}
+
+// True if the name text just repeats the description or location (exact, US/USA, containment or mostly-shared text)
+function channelNameMatchesDescription(name, description) {
+	const a = norm(name), b = norm(description);
+	if(a === b || usPair(a, b))
+		return !!a;
+	if(a.length < 6 || b.length < 6)
+		return false;
+	if(a.includes(b) || b.includes(a))
+		return true;
+	// Longest common subsequence length
+	let previous = new Array(b.length + 1).fill(0);
+	for(let i = 0; i < a.length; i++) {
+		const current = [0];
+		for(let j = 0; j < b.length; j++)
+			current[j + 1] = a.charAt(i) === b.charAt(j) ? previous[j] + 1 : Math.max(previous[j + 1], current[j]);
+		previous = current;
+	}
+	const sharedLength = previous[b.length];
+	return sharedLength >= 6 && sharedLength / a.length >= 0.75;
+}
+
+// Name row: the friendly label minus anything already shown in the other rows, or the location if nothing is left
+function channelNote(channel) {
+	let text = String(channel.label || '');
+	const fields = [channel.node, channel.call, channel.desc, channel.loc]
+		.filter(value => value !== undefined && value !== null && String(value).trim() && String(value).trim() !== '-')
+		.map(value => String(value).trim())
+		.sort((a, b) => b.length - a.length);
+	fields.forEach(value => {
+		text = dropToken(text, new RegExp('(^|[\\s,;:-]+)' + escapeRegExp(value) + '(?=$|[\\s,;:-]+)', 'gi'));
+	});
+	text = tidy(text);
+	// Remove up to 3 leading words that repeat the end of the description
+	const descriptionWords = String(channel.desc || '').match(/[a-z0-9]+/gi) || [];
+	const noteWords = [];
+	const wordPattern = /[a-z0-9]+/gi;
+	let wordMatch;
+	while((wordMatch = wordPattern.exec(text)) !== null)
+		noteWords.push({value: wordMatch[0], end: wordPattern.lastIndex});
+	const isUS = w => w === 'US' || w === 'USA';
+	let overlap = 0;
+	for(let count = Math.min(3, descriptionWords.length, noteWords.length); count > 0; count--) {
+		let matches = true;
+		for(let i = 0; i < count; i++) {
+			const descWord = descriptionWords[descriptionWords.length - count + i].replace(/[^a-z0-9]/gi, '').toUpperCase();
+			const noteWord = noteWords[i].value.replace(/[^a-z0-9]/gi, '').toUpperCase();
+			if(isUS(descWord) && isUS(noteWord))
+				continue;
+			if(descWord !== noteWord) {
+				matches = false;
+				break;
+			}
+		}
+		if(matches) {
+			overlap = count;
+			break;
+		}
+	}
+	if(overlap)
+		text = text.slice(noteWords[overlap - 1].end).replace(/^[\s,;:.()/-]+/, '').trim();
+	if(!text || channelNameMatchesDescription(text, channel.desc) || channelNameMatchesDescription(text, channel.loc))
+		return channelLocation(channel);
+	return text;
+}
+
+function channelMeta(channel) {
+	return [channel.node, channel.call].filter(Boolean).join(' - ');
+}
+
+// ---- Fit card text to the card width: shrink the font, then squeeze or wrap ----
+
 function fitChannelMeta(button) {
-	var meta = button.querySelector('.channel-meta');
+	const meta = button.querySelector('.channel-meta');
 	if(!meta || !meta.clientWidth)
 		return;
 	meta.style.fontSize = '';
 	meta.style.transform = '';
-	var textWidth = meta.scrollWidth;
+	let textWidth = meta.scrollWidth;
 	if(textWidth > meta.clientWidth) {
-		var fontSize = parseFloat(window.getComputedStyle(meta).fontSize);
-		var isPortrait = window.matchMedia && window.matchMedia('(orientation: portrait)').matches;
-		var minFontSize = isPortrait ? 10 : Math.max(12, fontSize * 0.9);
+		const fontSize = parseFloat(window.getComputedStyle(meta).fontSize);
+		const isPortrait = window.matchMedia && window.matchMedia('(orientation: portrait)').matches;
+		const minFontSize = isPortrait ? 10 : Math.max(12, fontSize * 0.9);
 		meta.style.fontSize = Math.max(minFontSize, fontSize * meta.clientWidth / textWidth) + 'px';
 		textWidth = meta.scrollWidth;
 		if(textWidth > meta.clientWidth) {
-			var scaleFactor = isPortrait ? 0.90 : 0.96;
+			const scaleFactor = isPortrait ? 0.90 : 0.96;
 			meta.style.transform = 'scaleX(' + (meta.clientWidth / textWidth * scaleFactor) + ')';
 		}
 	}
 }
 
-// AllScan Mods: TouchGUI responsive description sizing v1.55.
-function fitChannelText(element, maxFontSize, minFontSize) {
-	var label = element;
+function fitChannelText(label, maxFontSize, minFontSize) {
 	if(!label || !label.clientWidth)
 		return;
-	label.style.fontSize = '';
-	label.style.transform = '';
-	label.style.whiteSpace = '';
-	label.style.overflowWrap = '';
-	label.style.display = '';
-	label.style.maxHeight = '';
-	label.style.overflow = '';
-	label.style.whiteSpace = 'nowrap';
-	var fontSize = parseFloat(window.getComputedStyle(label).fontSize);
-	var targetFontSize = maxFontSize ? Math.max(fontSize, maxFontSize) : fontSize;
+	Object.assign(label.style, {fontSize: '', transform: '', overflowWrap: '', display: '', maxHeight: '', overflow: '',
+		whiteSpace: 'nowrap'});
+	const fontSize = parseFloat(window.getComputedStyle(label).fontSize);
+	const targetFontSize = maxFontSize ? Math.max(fontSize, maxFontSize) : fontSize;
 	if(maxFontSize)
 		label.style.fontSize = targetFontSize + 'px';
-	var textWidth = label.scrollWidth;
+	const textWidth = label.scrollWidth;
 	if(textWidth > label.clientWidth) {
-		var isSmallScreen = window.matchMedia && window.matchMedia('(max-width:700px)').matches;
-		// v1.54 kept the aqua row from growing past its base; v1.55 bounds its new auto-fit range.
-		var minSize = minFontSize || Math.min(isSmallScreen ? 12 : 14, fontSize);
-		// AllScan Mods: TouchGUI measured aqua row fit v1.57.
+		const isSmallScreen = window.matchMedia && window.matchMedia('(max-width:700px)').matches;
+		const minSize = minFontSize || Math.min(isSmallScreen ? 12 : 14, fontSize);
 		label.style.fontSize = Math.max(minSize, targetFontSize * label.clientWidth / textWidth) + 'px';
 		if(label.scrollWidth > label.clientWidth) {
-			// AllScan Mods: TouchGUI aqua near-fit migration v1.59.
 			if(maxFontSize && label.scrollWidth <= label.clientWidth * 1.12) {
+				// Nearly fits: squeeze horizontally
 				label.style.transform = 'scaleX(' + (label.clientWidth / label.scrollWidth * 0.98) + ')';
 				label.style.overflow = 'visible';
-				// AllScan Mods: TouchGUI near-fit overflow visibility v1.60.
 			} else {
 				label.style.whiteSpace = 'normal';
 				label.style.overflowWrap = 'anywhere';
@@ -583,14 +576,14 @@ function fitChannelText(element, maxFontSize, minFontSize) {
 		label.style.whiteSpace = '';
 	}
 }
+
 function fitChannelDescription(button) {
 	fitChannelText(button.querySelector('.channel-description'), 18, 13);
 }
-// AllScan Mods: TouchGUI adaptive title fit v1.45.
-// AllScan Mods: TouchGUI name/location row fit v1.63.
+
 function fitChannelLabel(button) {
-	var note = button.querySelector('.channel-note-name');
-	var location = button.querySelector('.channel-location');
+	const note = button.querySelector('.channel-note-name');
+	const location = button.querySelector('.channel-location');
 	if(!note)
 		return;
 	fitChannelText(note);
@@ -599,12 +592,10 @@ function fitChannelLabel(button) {
 	location.style.position = 'absolute';
 	location.style.visibility = 'hidden';
 	fitChannelText(location);
-	// AllScan Mods: TouchGUI US/USA note-location collapse v1.69.
-	var noteText = String(note.textContent || '').trim().toLowerCase();
-	var locationText = String(location.textContent || '').trim().toLowerCase();
-	var normalizedNote = noteText.replace(/[^a-z0-9]/g, '');
-	var normalizedLocation = locationText.replace(/[^a-z0-9]/g, '');
-	if((normalizedNote === 'us' && normalizedLocation === 'usa') || (normalizedNote === 'usa' && normalizedLocation === 'us')) {
+	// Collapse a US/USA name and location into the one row
+	let noteText = String(note.textContent || '').trim().toLowerCase();
+	const locationText = String(location.textContent || '').trim().toLowerCase();
+	if(usPair(norm(noteText), norm(locationText))) {
 		note.textContent = location.textContent;
 		fitChannelText(note);
 		noteText = locationText;
@@ -614,127 +605,26 @@ function fitChannelLabel(button) {
 	location.style.position = 'static';
 	location.style.visibility = 'visible';
 }
-function fitTouchguiCardText() {
-	document.querySelectorAll('.channel-btn').forEach(function(button) {
-		fitChannelMeta(button);
-		fitChannelDescription(button);
-		fitChannelLabel(button);
-	});
-}
-window.addEventListener('resize', fitTouchguiCardText);
-// AllScan Mods: TouchGUI name and location card rows v1.63.
-// AllScan Mods: TouchGUI description/location duplicate cleanup v1.68.
-function channelDescription(channel) {
-	var description = String(channel.desc || '').trim();
-	var location = String(channel.loc || '').trim();
-	var country = function(value) { return String(value || '').replace(/[^a-z]/gi, '').toUpperCase(); };
-	var descMatch = description.match(/(?:^|[^a-z])(U\.?S\.?A?\.?)\.?$/i);
-	var locationMatch = location.match(/(?:^|[^a-z])(U\.?S\.?A?\.?)\.?($|[^a-z])/i);
-	var descCountry = descMatch ? country(descMatch[1]) : '';
-	var locationCountry = locationMatch ? country(locationMatch[1]) : '';
-	if ((descCountry === 'US' || descCountry === 'USA') && (locationCountry === 'US' || locationCountry === 'USA'))
-		description = description.replace(/[\s,;:-]*U\.?S\.?A?\.?\.?$/i, '');
-	return description.replace(/\s{2,}/g, ' ').replace(/^[\s,;:.()]+|[\s,;:.()]+$/g, '').trim();
-}
-function channelLocation(channel) {
-	return String(channel.loc || '').trim();
-}
-// AllScan Mods: TouchGUI name/description similarity v1.64.
-function channelNameMatchesDescription(name, description) {
-	var normalizedName = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-	var normalizedDescription = String(description || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-	if (normalizedName === normalizedDescription || (normalizedName === 'us' && normalizedDescription === 'usa') || (normalizedName === 'usa' && normalizedDescription === 'us'))
-		return !!normalizedName;
-	if(normalizedName.length < 6 || normalizedDescription.length < 6)
-		return false;
-	if(normalizedName.indexOf(normalizedDescription) >= 0 || normalizedDescription.indexOf(normalizedName) >= 0)
-		return true;
-	var previous = new Array(normalizedDescription.length + 1).fill(0);
-	for(var i = 0; i < normalizedName.length; i++) {
-		var current = [0];
-		for(var j = 0; j < normalizedDescription.length; j++) {
-			current[j + 1] = normalizedName.charAt(i) === normalizedDescription.charAt(j)
-				? previous[j] + 1
-				: Math.max(previous[j + 1], current[j]);
-		}
-		previous = current;
-	}
-	var sharedLength = previous[normalizedDescription.length];
-	return sharedLength >= 6 && sharedLength / normalizedName.length >= 0.75;
-}
-// AllScan Mods: TouchGUI adjacent card-row overlap cleanup v1.68.
-function channelNote(channel) {
-	var text = String(channel.label || '');
-	var fields = [channel.node, channel.call, channel.desc, channel.loc]
-		.filter(function(value) { return value !== undefined && value !== null && String(value).trim() && String(value).trim() !== '-'; })
-		.map(function(value) { return String(value).trim(); })
-		.sort(function(a, b) { return b.length - a.length; });
-	fields.forEach(function(value) {
-		var fieldPat = new RegExp('(^|[\\s,;:-]+)' + escapeRegExp(value) + '(?=$|[\\s,;:-]+)', 'gi');
-		text = text.replace(fieldPat, function(match, prefix) {
-			return prefix && prefix.trim() ? prefix : '';
-		});
-	});
-	text = text.replace(/\s{2,}/g, ' ').replace(/^[\s,;:.()]+|[\s,;:.()]+$/g, '').trim();
-	var descriptionWords = String(channel.desc || '').match(/[a-z0-9]+/gi) || [];
-	var noteWords = [];
-	var wordPattern = /[a-z0-9]+/gi;
-	var wordMatch;
-	while((wordMatch = wordPattern.exec(text)) !== null)
-		noteWords.push({value: wordMatch[0], end: wordPattern.lastIndex});
-	var overlap = 0;
-	for(var count = Math.min(3, descriptionWords.length, noteWords.length); count > 0; count--) {
-		var matches = true;
-		for(var i = 0; i < count; i++) {
-			var descWord = descriptionWords[descriptionWords.length - count + i].replace(/[^a-z0-9]/gi, '').toUpperCase();
-			var noteWord = noteWords[i].value.replace(/[^a-z0-9]/gi, '').toUpperCase();
-			if((descWord === 'US' || descWord === 'USA') && (noteWord === 'US' || noteWord === 'USA'))
-				continue;
-			if(descWord !== noteWord) { matches = false; break; }
-		}
-		if(matches) { overlap = count; break; }
-	}
-	if(overlap) {
-		text = text.slice(noteWords[overlap - 1].end).replace(/^[\s,;:.()/-]+/, '').trim();
-	}
-	var location = channelLocation(channel);
-	if(!text || channelNameMatchesDescription(text, channel.desc) || channelNameMatchesDescription(text, channel.loc))
-		return location;
-	return text;
-}
 
-function channelMeta(channel) {
-	var parts = [];
-	if(channel.node)
-		parts.push(channel.node);
-	if(channel.call)
-		parts.push(channel.call);
-	return parts.join(' - ');
+function fitChannelCard(button) {
+	fitChannelMeta(button);
+	fitChannelDescription(button);
+	fitChannelLabel(button);
 }
+window.addEventListener('resize', () => document.querySelectorAll('.channel-btn').forEach(fitChannelCard));
 
-function unique(items) {
-	var out = [];
-	items.forEach(function(item) {
-		item = String(item);
-		if(item && out.indexOf(item) < 0)
-			out.push(item);
-	});
-	return out;
-}
+// ---- Helpers ----
 
-function escapeHtml(txt) {
-	return String(txt).replace(/[&<>"']/g, function(c) {
-		return {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;'}[c];
-	});
-}
+const unique = items => Array.from(new Set(items.map(String))).filter(Boolean);
 
-function escapeRegExp(txt) {
-	return String(txt).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+const HTML_ESCAPES = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'};
+const escapeHtml = txt => String(txt).replace(/[&<>"']/g, c => HTML_ESCAPES[c]);
+const escapeRegExp = txt => String(txt).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// The Disconnect before Connect setting is remembered per local node in localStorage
 function initAutodiscPreference() {
 	try {
-		var value = localStorage.getItem(simple.autodiscStorageKey);
+		const value = localStorage.getItem(simple.autodiscStorageKey);
 		if(value === 'true' || value === 'false')
 			simple.autodisc = value === 'true';
 		else {
@@ -747,21 +637,17 @@ function initAutodiscPreference() {
 	updateAutodiscButton();
 }
 
-function saveAutodiscPreference() {
+function toggleAutodiscPreference() {
+	simple.autodisc = !simple.autodisc;
 	try { localStorage.setItem(simple.autodiscStorageKey, simple.autodisc ? 'true' : 'false'); } catch(e) {}
 	updateAutodiscButton();
 }
 
-function toggleAutodiscPreference() {
-	simple.autodisc = !simple.autodisc;
-	saveAutodiscPreference();
-}
-
 function updateAutodiscButton() {
-	if(!simple.autodiscBtn)
+	if(!el.autodiscBtn)
 		return;
-	simple.autodiscBtn.textContent = 'Disconnect before Connect: ' + (simple.autodisc ? 'ON' : 'OFF');
-	simple.autodiscBtn.setAttribute('aria-pressed', simple.autodisc ? 'true' : 'false');
+	el.autodiscBtn.textContent = 'Disconnect before Connect: ' + (simple.autodisc ? 'ON' : 'OFF');
+	el.autodiscBtn.setAttribute('aria-pressed', simple.autodisc ? 'true' : 'false');
 }
 
 function handleAutodiscStorage(event) {
@@ -770,3 +656,6 @@ function handleAutodiscStorage(event) {
 		updateAutodiscButton();
 	}
 }
+
+window.simpleInit = simpleInit;
+})();
