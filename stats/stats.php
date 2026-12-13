@@ -51,9 +51,10 @@ foreach($nodes as $n) {
 	$time = $s->timeAgo ?? '-';
 	$uph = round($s->uptime/3600) . 'h';
 	$txh = round($s->txtime/3600) . 'h';
+	$s->ktf = secsToTimeUnits($s->keytime);
 	// Data structure: event=stats; status=LogMsg; stats=statsStruct
 	$msg = "$n Act=$s->active $time $uph Tx=$s->keyed $txh $s->keyups/$s->kerchunks $s->txperday/d {$s->avgTx}s "
-		. "Rx%=$s->busyPct LCnt=$s->linkCnt WT=$s->wt";
+		. "Rx%=$s->busyPct last=$s->ktf LCnt=$s->linkCnt WT=$s->wt";
 	sendData(['status' => $msg, 'stats' => $s], 'stats');
 }
 
@@ -74,6 +75,7 @@ function parseStats($resp, $time) {
 		$s->busyPct = ($s->uptime > 60 && $s->txtime > 10) ? round(100 * $s->txtime / $s->uptime) : '-';
 		$s->linkCnt = _count($data->links);
 		$s->keyed = $data->keyed ? '1' : '0';
+		$s->keytime = $data->keytime;
 		$s->time = $data->time;
 		$s->timeAgo = max($time - $data->time, 0);
 		unset($data->linkedNodes);

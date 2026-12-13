@@ -170,12 +170,13 @@ function handleStatsResponse() {
 			txTT[node] = s.txtime;
 			txAvg[node] = 0;
 		}
-		var txd = s.keyups - txCnt[node];
-		var ttd = s.txtime - txTT[node];
+		var txd = s.keyups - txCnt[node]; // TxCnt Diff
+		var ttd = s.txtime - txTT[node];  // TxTime Diff
 		var dt = time - txTim[node];
 		if(ttd > 2 * dt || txd > dt / 3)
 			txd = ttd = 0;
 		txTim[node] = time;
+		// TxTime as % of time diff between previous stats requests
 		var txp = dt ? Math.min(100, Math.round(100 * ttd/dt)) : 0;
 		if(s.keyed == 1)
 			txAvg[node] = 100;
@@ -191,9 +192,13 @@ function handleStatsResponse() {
 		// Show stats
 		var s2 = (s.keyed != 1 && txAvg[node]) ? (' Tx%=' + txAvg[node] + ' ' + txd + '/' + ttd) : '';
 		scanMsg(c0.innerHTML + ': ' + resp.data.status + s2);
+		//statMsg(c0.innerHTML + ': ' + resp.data.status + s2);
 		// Highlight # column red, {6-100%} -> 15%-30% lum
 		if(txAvg[node] > 5) {
 			lum = convertRange(txAvg[node], 15, 29);
+			c0.style.backgroundColor = 'hsl(0,100%,'+lum+'%)';
+		} else if(s.ktf !== '-' && s.keytime < 300) {
+			lum = convertRange(100 - s.keytime/3, 15, 29);
 			c0.style.backgroundColor = 'hsl(0,100%,'+lum+'%)';
 		} else {
 			if(s.active == 1)
@@ -201,13 +206,22 @@ function handleStatsResponse() {
 			else
 				c0.style.backgroundColor = 'transparent';
 		}
+		// Highlight Keyed column red, {3-50+%} -> 5%-30% lum
+		// The keyed, txAvg (diff between subsequent txtime vals), and keytime (time since node Rx last keyed)
+		// values can be inconsistent. Some nodes never show keyed=1 even when they are in fact keyed; some nodes
+		// show an old keytime yet TxAvg indicates recent activity. Don't show bgnd color if data not consistent
+		var rxkeyed = cells[5];
+		rxkeyed.innerHTML = s.ktf;
+		lum = convertRange(100 - 9 * Math.log(s.keytime), 5, 29); // log of 60, 3600, 86400 ~= 4, 8, 11
+		showbgnd = s.ktf !== '-' && !(s.keytime > 600 && txAvg[node] > 10);
+		rxkeyed.style.backgroundColor = showbgnd ? 'hsl(0,100%,'+lum+'%)' : 'transparent';
 		// Highlight Rx% column green, {3-50+%} -> 10%-30% lum
-		var busy = cells[5];
+		var busy = cells[6];
 		busy.innerHTML = s.busyPct;
 		lum = convertRange(2 * s.busyPct, 10, 30);
 		busy.style.backgroundColor = (s.busyPct > 2) ? 'hsl(125,40%,'+lum+'%)' : 'transparent';
 		// Highlight LCnt column blue, {3-33+} -> 15%-30% lum
-		var lcnt = cells[6];
+		var lcnt = cells[7];
 		lcnt.innerHTML = s.linkCnt;
 		lum = convertRange(3 * s.linkCnt, 15, 30);
 		lcnt.style.backgroundColor = (s.linkCnt > 2) ? 'hsl(240,40%,'+lum+'%)' : 'transparent';
@@ -620,7 +634,7 @@ var favStatsSortAsc = true;
 function sortFavStats(col)
 {
 	var table = document.getElementById('favs');
-	if(!table || !table.tBodies.length || table.tBodies[0].rows.length < 2 || (col !== 5 && col !== 6))
+	if(!table || !table.tBodies.length || table.tBodies[0].rows.length < 2 || col < 5 || col > 7)
 		return;
 	if(favStatsSortCol === col)
 		favStatsSortAsc = !favStatsSortAsc;
@@ -632,6 +646,8 @@ function sortFavStats(col)
 	var rows = Array.from(tbody.rows);
 	var sortedRows = rows.map(function(row, index) {
 		var text = row.cells[col] ? row.cells[col].textContent.trim() : '';
+		if(col == 5)
+			text = toSeconds(text);
 		var value = parseFloat(text);
 		return {row:row, index:index, value:value, missing:isNaN(value)};
 	});
@@ -643,12 +659,29 @@ function sortFavStats(col)
 		return favStatsSortAsc ? a.value - b.value : b.value - a.value;
 	});
 	sortedRows.forEach(function(item) { tbody.appendChild(item.row); });
-	var rxArrow = document.getElementById('rxSortArrow');
-	var lcntArrow = document.getElementById('lcntSortArrow');
-	if(rxArrow) rxArrow.textContent = '';
-	if(lcntArrow) lcntArrow.textContent = '';
-	if(col === 5 && rxArrow) rxArrow.textContent = favStatsSortAsc ? '▲' : '▼';
-	if(col === 6 && lcntArrow) lcntArrow.textContent = favStatsSortAsc ? '▲' : '▼';
+	var arrow = favStatsSortAsc ? '▲' : '▼';
+	var rxtSort = document.getElementById('rxtSort');
+	var rxSort = document.getElementById('rxSort');
+	var lcntSort = document.getElementById('lcntSort');
+	if(rxtSort)
+		rxtSort.textContent = (col == 5) ? arrow : '';
+	if(rxSort)
+		rxSort.textContent = (col == 6) ? arrow : '';
+	if(lcntSort)
+		lcntSort.textContent = (col == 7) ? arrow : '';
+}
+
+const TIME_UNITS = {s:1, m:60, h:3600, d:86400, w:604800, y:365*86400};
+function toSeconds(str) {
+	if(str === '' || str === '-')
+		return str;
+	let total = 0;
+	const re = /(\d+)\s*([smhdwy])/gi;
+	let match;
+	while((match = re.exec(str))) {
+		total += parseInt(match[1]) * TIME_UNITS[match[2].toLowerCase()];
+	}
+	return total;
 }
 
 // Local modification: AllScan-styled Favorites editor with Node, Order, and Friendly Label fields.
@@ -720,7 +753,6 @@ document.addEventListener('keydown', function(event) {
 	var modal = document.getElementById('favoriteEditModal');
 	if(event.key === 'Escape' && modal && !modal.hidden) closeFavoriteEditor();
 });
-
 
 // Scheduled connect/disconnect dialog. Schedules are stored server side and run by _tools/runSchedule.php
 function schedPost(parms, cb) {

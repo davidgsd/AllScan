@@ -23,6 +23,8 @@ Color codes for '#' column:
 Color codes for 'Node' column:
 * Dark Green: Node is currently connected
 
+'Keyed' column: The remote node's reported time since the receiver was last keyed.
+
 'Rx%' column: The remote node's reported TxTime divided by its Uptime, provides a general indication of how busy the node tends to be.
 
 'LCnt' column: The reported number of Connected Links (ie. user nodes, hubs, bridges, or other links).
@@ -128,6 +130,9 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 3. Other features that are highly requested or that seem like a good idea
 
 # Release Notes
+**v1.08 2026-12-13**<br>
+Add 'Keyed' column to the Favorites Table. This shows the ASL Stats keytime value, which is how long ago the node's receiver was last keyed.
+
 **v1.07 2026-12-11**<br>
 Refactored CSS files with help from Claude. This should not affect any app functionality, and no update is needed, but the CSS files are now 22% smaller in total size.
 
@@ -219,7 +224,7 @@ Update handling of JS offline/online and EventSource error events to reinit Even
 Support old PHP versions (< 7.3.x) setcookie function w/SameSite parameter. Fixes login issues in v0.53-0.58 on nodes with < PHP 7.3. Enable cookie options to be set with cookieSameSiteOpt and cookieUseRootPath variables in include/UserModel.php.
 
 **v0.56 2023-01-22**<br>
-Optimizations to Keyed node status detection. ASL stats API data for many nodes shows a 0 stats.keyed value even when the node is in fact keyed. Testing revealed that stats.totalkeyups count and stats.totaltxtime are usually valid however and thus keyed status can be detected from changes in these values between stats requests. Implement moving average calculation of Tx activity level based on stats.keyed or total time keyed divided by elapsed time between the 2 most recent stats requests. The Favorites Table '#' column for each node is now highlighted in a variable shade of red corresponding to the average Tx activity over the past few minutes.
+Optimizations to Keyed node status detection. ASL stats API data for many nodes shows a 0 stats.keyed value even when the node is in fact keyed; stats.totalkeyups count and stats.totaltxtime are usually valid however and thus keyed status can be detected from changes in these values between requests. Implement moving average of Tx activity level based on stats.keyed or total time keyed divided by elapsed time between the 2 most recent stats requests. The Favorites Table '#' is now highlighted in a variable shade of red corresponding to the average Tx activity over the past few minutes.
 
 **v0.53 2023-01-21**<br>
 Performance optimizations. Fix issue that would cause an unnecessary database write on every page load/stats request for logged-in users. Fix JS console warning re. no SameSite cookie parameter. Specify AllScan's dir ($urlbase/) for cookie paths.
@@ -246,10 +251,10 @@ Optimize stats request timing to more quickly populate the favorites table after
 Implement ASL Stats functions, color coding of Favorites Table and new 'Rx%' and 'LCnt' columns. Enable automatic reading of astdb.txt file from allscan's directory or from ../supermon/ or /var/log/asterisk/.
 
 **v0.23 2022-12-18**<br>
-Add print of astdb.txt file Last Update times. CSS optimizations. Add Asterisk Restart button. Improvements to log messages. Support Disconnect before Connect feature. This sends AMI an 'rpt cmd ilink 6' (Disconnect all links) command and waits 500mS before executing a Connect request, if 'Disconnect before Connect' checkbox is checked and any nodes are connected.
+Add print of astdb.txt file Last Update times. Add Asterisk Restart button. Support Disconnect before Connect feature. This sends AMI an 'rpt cmd ilink 6' (Disconnect all links) command and waits 500mS before executing a Connect request, if 'Disconnect before Connect' checkbox is checked and any nodes are connected.
 
 **v0.2 2022-12-15**<br>
-Add Asterisk API. Code refactoring. Add Message Stats div, set up JS functions to output detailed status and error messages during all event processing. Add info links and CPU temp display. Enable sortable columns on Favorites Table. GUI Updates.
+Add Asterisk API. Add Message Stats div, set up JS functions to output detailed status and error messages during all event processing. Add info links and CPU temp display. Enable sortable columns on Favorites Table.
 
 **v0.1 2022-12-13**<br>
 Initial Commit.

@@ -4,9 +4,6 @@ require_once('../include/apiInit.php');
 require_once('../include/scheduleUtils.php');
 
 header('Content-Type: application/json');
-function reply($ok, $msg, $extra=[]) {
-	exit(json_encode(array_merge(['ok' => $ok, 'msg' => $msg], $extra)));
-}
 
 if(!schedEnabled())
 	reply(false, 'Scheduled Connects is disabled. An Admin can enable it on the Cfgs page');
@@ -60,9 +57,11 @@ switch($action) {
 foreach($entries as &$e)
 	$e['desc'] = schedDescribe($e);
 unset($e);
+
 $hb = file_exists(SCHED_HEARTBEAT) ? filemtime(SCHED_HEARTBEAT) : 0;
-reply(true, 'OK', [
-	'entries' => $entries,
-	'servertime' => date('D H:i T'),
-	'runner' => ($hb && time() - $hb < 180)
-]);
+reply(true, 'OK', ['entries' => $entries, 'servertime' => date('D H:i T'),
+					'runner' => ($hb && time() - $hb < 180)]);
+
+function reply($ok, $msg, $extra=[]) {
+	exit(json_encode(array_merge(['ok' => $ok, 'msg' => $msg], $extra)));
+}

@@ -102,8 +102,9 @@ if(empty($favList)) {
 		p('No Favorites have yet been added');
 } else {
 	$hdrCols = ['#', 'Node', 'Name', 'Desc', 'Location',
-		'<small><a href="#" onclick="sortFavStats(5); return false;">Rx%<span id="rxSortArrow"></span></a></small>',
-		'<small><a href="#" onclick="sortFavStats(6); return false;">LCnt<span id="lcntSortArrow"></span></a></small>'];
+		'<small><a href="#" onclick="sortFavStats(5); return false;">Keyed<span id="rxtSort"></span></a></small>',
+		'<small><a href="#" onclick="sortFavStats(6); return false;">Rx%<span id="rxSort"></span></a></small>',
+		'<small><a href="#" onclick="sortFavStats(7); return false;">LCnt<span id="lcntSort"></span></a></small>'];
 	if(count($favList) > 1) {
 		foreach($hdrCols as $key => &$col) {
 			if($key > 4)

@@ -1,7 +1,7 @@
 <?php
 // AllScan main includes & common functions
 // Author: David Gleason - AllScan.info
-$AllScanVersion = "v1.07";
+$AllScanVersion = "v1.08";
 require_once('Html.php');
 require_once('logUtils.php');
 require_once('timeUtils.php');
@@ -714,4 +714,24 @@ function asExit($errMsg=null) {
 	if(isset($html))
 		echo "</body>\n</html>\n";
 	exit();
+}
+
+function secsToTimeUnits($secs) {
+	if($secs === 0)
+		return 0;
+	if(!$secs)
+		return '-';
+    $units = [
+		['u'=>'y', 'secs'=>31536000],
+        ['u'=>'w', 'secs'=>604800],
+        ['u'=>'d', 'secs'=>86400],
+        ['u'=>'h', 'secs'=>3600],
+        ['u'=>'m', 'secs'=>60],
+    ];
+    foreach($units as $u) {
+        if($secs >= $u['secs']) {
+            return round($secs / $u['secs']) . $u['u'];
+        }
+    }
+    return $secs . 's';
 }
