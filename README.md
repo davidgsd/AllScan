@@ -48,15 +48,15 @@ It is highly recommended to use ASL3. AllScan works great on HamVOIP and older A
 # Install / Update
 The AllScan Install/Update script automatically checks system configuration details, checks if AllScan is already installed and what version, and if a newer version is available will prompt you to continue with the Install/Update. Just enter 'y' and seconds later the install/update will be complete.
 
-Log into your node by SSH and run the following commands:
+Log into your node by SSH and run the following commands, by copying, pasting and running one line at a time:
+1. `sudo apt update; sudo apt install php php-sqlite3 php-curl unzip avahi-daemon asl3-tts -y`<br>
+2. `cd ~; rm AllScanInstallUpdate.php 2>/dev/null`<br>
+3. `wget 'https://raw.githubusercontent.com/davidgsd/AllScan/main/AllScanInstallUpdate.php'`<br>
+4. `chmod 755 AllScanInstallUpdate.php`<br>
+5. `sudo ./AllScanInstallUpdate.php`
 
-	sudo apt update; sudo apt install php php-sqlite3 php-curl unzip avahi-daemon asl3-tts -y
-	cd ~; rm AllScanInstallUpdate.php 2>/dev/null
-	wget 'https://raw.githubusercontent.com/davidgsd/AllScan/main/AllScanInstallUpdate.php'
-	chmod 755 AllScanInstallUpdate.php
-	sudo ./AllScanInstallUpdate.php
-
-(HamVOIP only: The first line above should instead be: sudo pacman -Syu; sudo pacman -Sy php php-sqlite3 php-curl unzip avahi-daemon)
+(HamVOIP only: The first line above should instead be:<br>
+`sudo pacman -Syu; sudo pacman -Sy php php-sqlite3 php-curl unzip avahi-daemon`)
 
 The Install/Update script will provide detailed status messages on each step of the process. Carefully review all output messages and confirm no errors occur.
 
