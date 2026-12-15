@@ -63,10 +63,11 @@ $titleJson = json_encode($title2, $jsonFlags);
 $msgJson = json_encode(implode(BR, $msg), $jsonFlags);
 
 echo $html->htmlOpen($pageTitle)
-	. "<link href=\"$urlbase/css/simple.css\" rel=\"stylesheet\" type=\"text/css\">" . NL
+	. "<link href=\"$urlbase/css/simple.css?v=$AllScanVersion\" rel=\"stylesheet\" type=\"text/css\">" . NL
 	. "<link href=\"$urlbase/favicon.ico\" rel=\"icon\" type=\"image/x-icon\">" . NL
 	. '<meta name="viewport" content="width=device-width, initial-scale=1">' . NL
-	. "<script src=\"$urlbase/js/simple.js\"></script>" . NL
+	. "<script src=\"$urlbase/js/common.js?v=$AllScanVersion\"></script>" . NL
+	. "<script src=\"$urlbase/js/simple.js?v=$AllScanVersion\"></script>" . NL
 	. '</head>' . NL
 	. '<body onload="simpleInit()">' . NL;
 

@@ -274,8 +274,9 @@ display:flex;
 align-items:center;
 justify-content:center;
 width:34px;
-height:34px;
-flex:0 0 34px;
+height:20px;
+flex:0 0 20px;
+line-height:1;
 border-radius:8px;
 background:#2f4255;
 color:#dce8f2;
@@ -478,8 +479,8 @@ padding:7px;
 }
 .channel-index {
 width:30px;
-height:30px;
-flex-basis:30px;
+height:15px;
+flex-basis:15px;
 }
 .channel-side {
 min-width:48px;

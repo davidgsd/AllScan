@@ -1,38 +1,19 @@
-// AllScan main page script: connection status table, favorites table, node controls.
-// Everything lives inside this closure. The functions PHP calls from inline handlers
-// (onClick="connectNode(...)", onLoad="asInit(...)", etc.) are exported at the bottom.
-(function() {
-'use strict';
-
+// AllScan main page script: connection status table, favorites table, node controls
 const astApiDir = 'astapi/';
 const statsDir = 'stats/';
 const apiDir = 'api/';
-const $ = id => document.getElementById(id);
 
 let source, evtSrcUrl, evtSrcRldTmr, statsTmr;
 let hbcnt = 0, pgTitle, favsCnt = 0, c0;
 let statsIdx = 0, statsReqCnt = 0, statsErr = false;
 let lastStatMsg = '', localNode, lnodes = [];
-// Per-node Tx activity tracking: keyup count, last sample time, total Tx time, rolling average
-const txCnt = {}, txTim = {}, txTT = {}, txAvg = {};
+const txTracker = new TxTracker();
 // DOM elements
 let hb, rnode, conncnt, ftbl, statmsg, scanmsg, cputemp;
 
-// POST url-encoded data. cb(status, responseText) is called when done; status is 0 if the request failed.
-function post(url, data, cb) {
-	fetch(url, {
-		method: 'POST',
-		headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-		body: new URLSearchParams(data).toString()
-	})
-		.then(r => r.text().then(text => [r.status, text]))
-		.catch(() => [0, ''])
-		.then(([status, text]) => cb(status, text));
-}
-
 function asInit(url) {
 	if(typeof(EventSource) === 'undefined') {
-		alert("ERROR: Your browser does not support server-sent events.");
+		alert("ERROR: Your browser does not support Server-Sent Events.");
 		return;
 	}
 	hb = $('hb');
@@ -56,15 +37,18 @@ function asInit(url) {
 
 function initEventSrc() {
 	closeEventSrc();
+	// Start SSE
 	source = new EventSource(astApiDir + evtSrcUrl);
 	source.onerror = handleEventSourceError;
 	// Close event stream on exit
 	window.addEventListener('beforeunload', closeEventSrc);
-	// Node data: update whole Conn Status table
+	// Handle node data, update whole Conn Status table
 	source.addEventListener('nodes', handleNodesEvent, false);
-	// Nodetimes data: update Conn Status time columns
+	// Handle nodetimes data, update Conn Status time columns
 	source.addEventListener('nodetimes', handleNodetimesEvent, false);
+	// Handle connection data
 	source.addEventListener('connection', handleConnectionEvent, false);
+	// Handle error responses
 	source.addEventListener('errMsg', handleErrMsgEvent, false);
 }
 function closeEventSrc() {
@@ -103,11 +87,11 @@ function getStats() {
 	// No favorites table exists if no favorites have been added yet
 	if(!ftbl)
 		return;
-	// Parse favorites table for node numbers, skipping EchoLink / invalid node#s
+	// Parse favorites table for node numbers
 	const nodes = [];
 	for(let r = 1; r < ftbl.rows.length; r++) {
 		const node = ftbl.rows[r].cells[1].innerHTML;
-		if(node >= 2000 && node < 3000000)
+		if(isStatsNode(node)) // Skip EchoLink / invalid node#s
 			nodes.push(node);
 	}
 	favsCnt = nodes.length;
@@ -115,7 +99,10 @@ function getStats() {
 		return;
 	if(statsIdx >= favsCnt)
 		statsIdx = 0;
-	post(statsDir + 'stats.php', {node: nodes[statsIdx]}, handleStatsResponse);
+	const node = nodes[statsIdx];
+	//statMsg('Requesting ASL Stats for ' + node + '...');
+	//var parms = 'node=' + rnodes.join(',');
+	post(statsDir + 'stats.php', {node: node}, handleStatsResponse);
 	statsReqCnt++;
 }
 function handleStatsResponse(status, text) {
@@ -127,13 +114,15 @@ function handleStatsResponse(status, text) {
 		statsTmr = setTimeout(getStats, 15000);
 		return;
 	}
-	// Data structure: event=stats; data={status=LogMsg, stats=statsStruct}
-	const data = JSON.parse(text).data;
+	// statMsg('statsResponse: ' + xhs.responseText);
+	const resp = JSON.parse(text);
+	// Data structure: event=stats; status=LogMsg; stats=statsStruct
+	const data = resp.data;
 	if(data.stats === undefined) {
 		if(data.retcode == 404) {
 			scanMsg('ASL Stats 404 response for node ' + data.node + '. Check node number.');
 			statsIdx++;
-			statsTmr = setTimeout(getStats, calcReqIntvl());
+			statsTmr = setTimeout(getStats, calcReqIntvl(statsReqCnt, favsCnt));
 			return;
 		}
 		if(data.retcode != 429) {
@@ -145,113 +134,49 @@ function handleStatsResponse(status, text) {
 	}
 	statsIdx++;
 	const s = data.stats;
+	const time = unixtime();
+	// Update favs table
 	if(!ftbl)
 		return;
-	const time = unixtime();
 	const n = ftbl.rows.length - 1;
 	for(let r = 1; r <= n; r++) {
+		//for(var c=0, m=ftbl.rows[r].cells.length; c < m; c++) {
 		const cells = ftbl.rows[r].cells;
 		const node = cells[1].innerHTML;
 		if(node != s.node)
 			continue;
-		const {txd, ttd} = updateTxActivity(node, s, time);
+		// Calculate rolling avg Tx activity indication
+		const tx = txTracker.update(node, s, time);
+		const txAvg = tx.avg;
 		// Highlight Fav#
 		if(c0)
 			c0.style.textDecoration = 'none';
 		c0 = cells[0];
 		c0.style.textDecoration = 'underline';
 		// Show stats
-		const txInfo = (s.keyed != 1 && txAvg[node]) ? (' Tx%=' + txAvg[node] + ' ' + txd + '/' + ttd) : '';
+		const txInfo = (s.keyed != 1 && txAvg) ? (' Tx%=' + txAvg + ' ' + tx.txd + '/' + tx.ttd) : '';
 		scanMsg(c0.innerHTML + ': ' + data.status + txInfo);
 		//statMsg(c0.innerHTML + ': ' + resp.data.status + s2);
 		// Highlight # column red, {6-100%} -> 15%-30% lum
-		var lum;
-		if(txAvg[node] > 5) {
-			lum = convertRange(txAvg[node], 15, 29);
-			c0.style.backgroundColor = 'hsl(0,100%,'+lum+'%)';
-		} else if(s.ktf !== '-' && s.keytime < 300) {
-			lum = convertRange(100 - s.keytime/3, 15, 29);
-			c0.style.backgroundColor = 'hsl(0,100%,'+lum+'%)';
-		} else {
-			if(s.active == 1)
-				c0.style.backgroundColor = (s.wt == 1) ? 'hsl(150,50%,20%)' : 'hsl(150,50%,15%)';
-			else
-				c0.style.backgroundColor = 'transparent';
-		}
+		const keytime = (s.ktf !== '-') ? s.keytime : undefined;
+		c0.style.backgroundColor = indexColor(txAvg, s.active == 1, s.wt == 1, keytime);
 		// Highlight Keyed column red, {3-50+%} -> 5%-30% lum
-		// The keyed, txAvg (diff between subsequent txtime vals), and keytime (time since node Rx last keyed)
-		// values can be inconsistent. Some nodes never show keyed=1 even when they are in fact keyed; some nodes
-		// show an old keytime yet TxAvg indicates recent activity. Don't show bgnd color if data not consistent
-		var rxkeyed = cells[5];
-		rxkeyed.innerHTML = s.ktf;
-		lum = convertRange(100 - 9 * Math.log(s.keytime), 5, 29); // log of 60, 3600, 86400 ~= 4, 8, 11
-		var showbgnd = (s.ktf !== '-') && !(s.keytime > 600 && txAvg[node] > 10);
-		rxkeyed.style.backgroundColor = showbgnd ? 'hsl(0,100%,'+lum+'%)' : 'transparent';
+		setStatCell(cells[5], s.ktf, keyedColor(s.ktf, s.keytime, txAvg));
 		// Highlight Rx% column green, {3-50+%} -> 10%-30% lum
-		var busy = cells[6];
-		busy.innerHTML = s.busyPct;
-		lum = convertRange(2 * s.busyPct, 10, 30);
-		busy.style.backgroundColor = (s.busyPct > 2) ? 'hsl(125,40%,'+lum+'%)' : 'transparent';
+		setStatCell(cells[6], s.busyPct, rxColor(s.busyPct));
 		// Highlight LCnt column blue, {3-33+} -> 15%-30% lum
-		var lcnt = cells[7];
-		lcnt.innerHTML = s.linkCnt;
-		lum = convertRange(3 * s.linkCnt, 15, 30);
-		lcnt.style.backgroundColor = (s.linkCnt > 2) ? 'hsl(240,40%,'+lum+'%)' : 'transparent';
-		// Store last Tx Cnt & total time
-		txCnt[node] = s.keyups;
-		txTT[node] = s.txtime;
+		setStatCell(cells[7], s.linkCnt, linkColor(s.linkCnt));
 	}
-	let tms = calcReqIntvl();
+	let tms = calcReqIntvl(statsReqCnt, favsCnt);
 	// Don't request stats for same node more than every ~30s
 	if(tms * n < 30000 && statsReqCnt >= 2 * n)
 		tms = 30000 / n;
 	statsTmr = setTimeout(getStats, tms);
 	statsErr = false;
 }
-// Calculate rolling avg Tx activity indication. Returns Tx count and time deltas
-function updateTxActivity(node, s, time) {
-	if(!txCnt[node] || s.keyups < txCnt[node] || s.txtime < txTT[node]) {
-		txCnt[node] = s.keyups;
-		txTim[node] = 0;
-		txTT[node] = s.txtime;
-		txAvg[node] = 0;
-	}
-	let txd = s.keyups - txCnt[node];
-	let ttd = s.txtime - txTT[node];
-	const dt = time - txTim[node];
-	if(ttd > 2 * dt || txd > dt / 3)
-		txd = ttd = 0;
-	txTim[node] = time;
-	const txp = dt ? Math.min(100, Math.round(100 * ttd / dt)) : 0;
-	if(s.keyed == 1)
-		txAvg[node] = 100;
-	else if(txAvg[node] + txp > 2)
-		txAvg[node] = Math.round(txAvg[node] / 2 + txp / 2);
-	else
-		txAvg[node] = 0;
-	return {txd, ttd};
-}
-function convertRange(val, min, max) {
-	if(val > 100)
-		val = 100;
-	else if(val < 0)
-		val = 0;
-	return Math.round(val * (max - min) / 100 + min);
-}
-function calcReqIntvl() {
-	// Do initial stats requests quickly to populate Favs table then reduce request rate so if multiple
-	// clients are using the node the ASL stats request limit (30/min) will be less likely to be exceeded
-	if(statsReqCnt > 9000)
-		return 10000; // 6/min after 12hrs
-	if(statsReqCnt > 4000)
-		return 6000; // 10/min after 4hrs
-	if(statsReqCnt > 600)
-		return 4000; // 15/min after 30min
-	if(statsReqCnt > 200)
-		return 3000; // 20/min after first 5-10 scans of table
-	if(statsReqCnt > 2 * favsCnt || statsReqCnt > 20)
-		return 2000; // 30/min after initial scan
-	return 1000;
+function setStatCell(cell, val, color) {
+	cell.innerHTML = val;
+	cell.style.backgroundColor = color || 'transparent';
 }
 
 function statMsg(msg) {
@@ -274,8 +199,10 @@ function handleErrMsgEvent(event) {
 function handleConnectionEvent(event) {
 	const data = JSON.parse(event.data);
 	statMsg(data.status);
+	//console.log('ConnectionEvent: ' + data.status);
 	if(!data.node)
 		return;
+	//$('#' + tableID + ' tbody:first').html('<tr><td colspan="6">' + data.status + '</td></tr>');
 	const tbl = $('table_' + data.node);
 	if(tbl)
 		tbl.tBodies[0].innerHTML = '<tr><td colspan="6">' + data.status + '</td></tr>';
@@ -286,12 +213,12 @@ const KEYED_STATES = [
 	['gColor', 'Idle', ''],
 	['tColor', 'PTT Keyed', '\u{1F534} '],      // Red Circle
 	['lColor', 'COS Keyed', '\u{1F7E2} '],      // Green Circle
-	['bColor', 'COS & PTT Keyed', '\u{1F7E1} '] // Yellow Circle
+	['bColor', 'COS & PTT Keyed', '\u{1F7E1} '] // Orange Circle
 ];
 const MODE_LABELS = {R: 'Receive Only', T: 'Transceive', C: 'Connecting'};
 
 function handleNodesEvent(event) {
-	// Clear reinit timer if set
+	// Clear rldTmr if set
 	clearTimeout(evtSrcRldTmr);
 	const tabledata = JSON.parse(event.data);
 	for(const n in tabledata) {
@@ -338,8 +265,10 @@ function handleNodesEvent(event) {
 				+ '<td id="lkey' + row + '">' + rowdata.last_keyed + '</td>'
 				+ '<td>' + rowdata.direction + '</td>'
 				+ '<td id="elap' + row + '">' + rowdata.elapsed + '</td>'
+				// Show mode
 				+ '<td>' + (MODE_LABELS[rowdata.mode] || rowdata.mode) + '</td></tr>';
 		}
+		// Display Count
 		// totalNodes is the count of nodes in the table, connected in any mode
 		// numLinks is the count of nodes connected in any mode other than Local monitor
 		// numALinks is the total count of direct or adjacent connected nodes
@@ -353,6 +282,7 @@ function handleNodesEvent(event) {
 	}
 }
 function handleNodetimesEvent(event) {
+	// Clear rdlTmr if set
 	clearTimeout(evtSrcRldTmr);
 	const tabledata = JSON.parse(event.data);
 	for(const n in tabledata) {
@@ -380,6 +310,7 @@ function updateFavsTableNodeCol() {
 	for(let r = 1; r < ftbl.rows.length; r++) {
 		const cell = ftbl.rows[r].cells[1];
 		const node = cell.innerHTML;
+		// If node is in lnodes connected list, highlight Node cell in green
 		if(node == localNode)
 			cell.style.backgroundColor = '#003377';
 		else if(lnodes.length && lnodes.includes(node))
@@ -394,13 +325,13 @@ function handleApiResponse(status, text) {
 		statMsg('/api/ HTTP error ' + status + '.');
 		return;
 	}
-	// Data structure: event=API function (getCpuTemp); status=LogMsg; data=result
+	// statMsg('statsResponse: ' + xha.responseText);
 	const resp = JSON.parse(text);
+	// Data structure: event=API function (getCpuTemp); status=LogMsg; data=result
 	if(resp.data === undefined) {
 		statMsg('API function' + resp.event + ': No data.');
 		return;
 	}
-	// Update cputemp span
 	if(cputemp)
 		cputemp.innerHTML = resp.data.data;
 }
@@ -412,7 +343,7 @@ function connectNode(button) {
 		alert('Please enter a valid remote node number.');
 		return;
 	}
-	// Independent disconnect-before actions. They apply only when links are connected.
+	// Independent disconnect-before actions. They apply only when links are connected
 	let autodisc = $('autodisc').checked;
 	let automondisc = (button === 'monitor') && $('automondisc').checked;
 	if(conncnt.value < 1)
@@ -444,8 +375,13 @@ function astrestart() {
 	evtSrcRldTmr = setTimeout(initEventSrc, 1000);
 }
 function sendCmd(script, data) {
-	post(astApiDir + script, data, (status, text) =>
-		statMsg(status === 200 ? text : 'Error response from server: ' + status));
+	post(astApiDir + script, data, handleCmdResponse);
+}
+function handleCmdResponse(status, text) {
+	if(status === 200)
+		statMsg(text);
+	else
+		statMsg('Error response from server: ' + status);
 }
 
 function confirmFavAction(actionLabel) {
@@ -474,23 +410,15 @@ function initAutodiscPreference() {
 	const checkbox = $('autodisc');
 	if(!checkbox)
 		return;
-	const key = 'allscan.autodisc.' + ($('localnode') || {}).value;
-	const save = value => {
-		try { localStorage.setItem(key, value ? 'true' : 'false'); } catch(e) {}
-	};
-	try {
-		const value = localStorage.getItem(key);
-		if(value === 'true' || value === 'false')
-			checkbox.checked = value === 'true';
-		else {
-			checkbox.checked = checkbox.dataset.autodiscDefault === 'true';
-			save(checkbox.checked);
-		}
-	} catch(e) {}
-	checkbox.addEventListener('change', () => save(checkbox.checked));
-	window.addEventListener('storage', event => {
-		if(event.key === key && (event.newValue === 'true' || event.newValue === 'false'))
-			checkbox.checked = event.newValue === 'true';
+	const localNodeEl = $('localnode');
+	const nodeNum = localNodeEl ? localNodeEl.value : undefined;
+	const pref = new AutodiscPref(nodeNum, checkbox.dataset.autodiscDefault === 'true');
+	checkbox.checked = pref.load();
+	checkbox.addEventListener('change', function() {
+		pref.save(checkbox.checked);
+	});
+	pref.watch(function(value) {
+		checkbox.checked = value;
 	});
 }
 if(document.readyState === 'loading')
@@ -498,9 +426,7 @@ if(document.readyState === 'loading')
 else
 	initAutodiscPreference();
 
-// Client-side sorting for Favorites Rx% and LCnt columns
 let favStatsSortCol = -1, favStatsSortAsc = true;
-
 function sortFavStats(col) {
 	const table = $('favs');
 	if(!table || !table.tBodies.length || table.tBodies[0].rows.length < 2 || col < 5 || col > 7)
@@ -553,8 +479,9 @@ function toSeconds(str) {
 	return total;
 }
 
-// Favorites editor with Node, Order, and Friendly Label fields
-const favNodeCells = () => Array.from(document.querySelectorAll('#favs td.nodeNum'));
+function favNodeCells() {
+	return document.querySelectorAll('#favs td.nodeNum');
+}
 
 function selectFavorite(cell) {
 	if(!cell) return;
@@ -567,11 +494,13 @@ function findSelectedFavorite() {
 	const currentNode = rnode.value.trim();
 	if(currentNode && (rnode.dataset.favoriteNode || '') === currentNode)
 		return true;
-	const cell = favNodeCells().find(c => c.textContent.trim() === currentNode);
-	if(!cell)
-		return false;
-	selectFavorite(cell);
-	return true;
+	for(const cell of favNodeCells()) {
+		if(cell.textContent.trim() === currentNode) {
+			selectFavorite(cell);
+			return true;
+		}
+	}
+	return false;
 }
 function openFavoriteEditor() {
 	if(!findSelectedFavorite()) {
@@ -582,9 +511,13 @@ function openFavoriteEditor() {
 	const favNode = rnode.dataset.favoriteNode || '';
 	nodeInput.value = favNode;
 	$('favoriteEditLabel').value = rnode.dataset.favoriteLabel || '';
-	const order = favNodeCells().findIndex(c => c.textContent.trim() === favNode);
-	if(order >= 0)
-		$('favoriteEditOrder').value = order + 1;
+	const cells = favNodeCells();
+	for(let i = 0; i < cells.length; i++) {
+		if(cells[i].textContent.trim() === favNode) {
+			$('favoriteEditOrder').value = i + 1;
+			break;
+		}
+	}
 	$('favoriteEditModal').hidden = false;
 	nodeInput.focus();
 	nodeInput.select();
@@ -626,9 +559,13 @@ document.addEventListener('keydown', event => {
 
 // Scheduled connect/disconnect dialog. Schedules are stored server side and run by _tools/runSchedule.php
 function schedPost(data, cb) {
-	post(astApiDir + 'schedule.php', data, (status, text) => {
+	post(astApiDir + 'schedule.php', data, function(status, text) {
 		let r;
-		try { r = JSON.parse(text); } catch(e) { r = {ok: false, msg: 'Error response from server: ' + status}; }
+		try {
+			r = JSON.parse(text);
+		} catch(e) {
+			r = {ok: false, msg: 'Error response from server: ' + status};
+		}
 		cb(r);
 	});
 }
@@ -639,17 +576,23 @@ function schedRender(r) {
 	$('schedServerTime').textContent = 'server time ' + r.servertime;
 	const t = $('schedList');
 	t.textContent = '';
-	r.entries.forEach(e => {
+	for(const e of r.entries) {
 		const tr = t.insertRow();
 		tr.insertCell().textContent = e.desc + (e.autodisc ? ' (disc first)' : '') + (e.enabled ? '' : ' [off]');
 		const c = tr.insertCell();
-		[['toggle', e.enabled ? 'Disable' : 'Enable'], ['delete', 'Delete']].forEach(([action, label]) => {
-			const b = document.createElement('input');
-			b.type = 'button'; b.className = 'small'; b.value = label;
-			b.onclick = () => schedPost({action: action, id: e.id}, schedRender);
-			c.appendChild(b);
-		});
-	});
+		addSchedButton(c, e, 'toggle', e.enabled ? 'Disable' : 'Enable');
+		addSchedButton(c, e, 'delete', 'Delete');
+	}
+}
+function addSchedButton(cell, entry, action, label) {
+	const b = document.createElement('input');
+	b.type = 'button';
+	b.className = 'small';
+	b.value = label;
+	b.onclick = function() {
+		schedPost({action: action, id: entry.id}, schedRender);
+	};
+	cell.appendChild(b);
 }
 function openScheduleDialog() {
 	$('schedNode').value = rnode.value.trim();
@@ -663,7 +606,11 @@ function scheduleBackdrop(event) {
 	if(event.target && event.target.id === 'scheduleModal') closeScheduleDialog();
 }
 function addSchedule() {
-	const days = Array.from(document.querySelectorAll('.schedDay')).filter(c => c.checked).map(c => c.value);
+	const days = [];
+	for(const c of document.querySelectorAll('.schedDay')) {
+		if(c.checked)
+			days.push(c.value);
+	}
 	const node = $('schedNode').value.trim();
 	if(!/^[0-9]{1,7}$/.test(node)) {
 		alert('Enter a valid node number.');
@@ -672,9 +619,3 @@ function addSchedule() {
 	schedPost({action: 'add', action2: $('schedAction').value, node: node, time: $('schedTime').value,
 		days: days.join(','), perm: $('schedPerm').checked, autodisc: $('schedAutodisc').checked}, schedRender);
 }
-
-// Functions called from PHP-generated inline handlers
-Object.assign(window, {asInit, astrestart, connectNode, disconnectNode, dtmfCmd, setNodeBox, sortFavStats,
-	selectFavorite, confirmFavAction, openFavoriteEditor, closeFavoriteEditor, favoriteEditorBackdrop,
-	submitFavoriteEdit, openScheduleDialog, closeScheduleDialog, scheduleBackdrop, addSchedule});
-})();

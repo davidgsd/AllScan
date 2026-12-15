@@ -1,8 +1,4 @@
-// AllScan TouchGUI script. The only function PHP calls is simpleInit() (body onload).
-(function() {
-'use strict';
-
-const $ = id => document.getElementById(id);
+// AllScan TouchGUI JS
 const simple = {
 	source: null,
 	channels: [],
@@ -12,33 +8,21 @@ const simple = {
 	canModify: false,
 	autodiscDefault: true,
 	autodisc: true,
-	autodiscStorageKey: '',
+	autodiscPref: null,
 	baseUrl: '',
 	loginUrl: '',
 	localNode: '',
 	statsTmr: null,
 	statsIndex: 0,
-	retryTmr: null,
-	// Per-node Tx activity tracking: keyup count, last sample time, total Tx time, rolling average
-	txCnt: {}, txTim: {}, txTT: {}, txAvg: {}
+	statsReqCnt: 0,
+	retryTmr: null
 };
+const txTracker = new TxTracker();
 // DOM elements, looked up in simpleInit()
 const el = {};
 const ELEMENT_IDS = ['statmsg', 'scanmsg', 'statusPanel', 'statusLabel', 'statusDetail', 'warningPanel', 'warningDetail',
 	'readonlyPanel', 'loginBtn', 'disconnectBtn', 'disconnectAllBtn', 'autodiscBtn', 'channelsViewport', 'channelsGrid',
 	'scrollUpBtn', 'scrollDownBtn'];
-
-// POST url-encoded data. cb(status, responseText) is called when done; status is 0 if the request failed.
-function post(url, data, cb) {
-	fetch(url, {
-		method: 'POST',
-		headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-		body: new URLSearchParams(data).toString()
-	})
-		.then(r => r.text().then(text => [r.status, text]))
-		.catch(() => [0, ''])
-		.then(([status, text]) => cb(status, text));
-}
 
 function simpleInit() {
 	const cfg = window.simpleConfig || {};
@@ -48,10 +32,10 @@ function simpleInit() {
 	simple.baseUrl = cfg.baseUrl || '';
 	simple.loginUrl = cfg.loginUrl || (simple.baseUrl + '/user/');
 	simple.localNode = cfg.localNode || '';
-	ELEMENT_IDS.forEach(id => el[id] = $(id));
-	simple.autodiscStorageKey = 'allscan.autodisc.' + simple.localNode;
+	for(const id of ELEMENT_IDS)
+		el[id] = $(id);
+	simple.autodiscPref = new AutodiscPref(simple.localNode, simple.autodiscDefault);
 	initAutodiscPreference();
-
 	if(cfg.startupMessages)
 		statMsg(cfg.startupMessages);
 	renderChannels();
@@ -64,13 +48,18 @@ function simpleInit() {
 
 function bindControls() {
 	el.autodiscBtn.addEventListener('click', toggleAutodiscPreference);
-	window.addEventListener('storage', handleAutodiscStorage);
+	simple.autodiscPref.watch(value => {
+		simple.autodisc = value;
+		updateAutodiscButton();
+	});
 	el.disconnectBtn.addEventListener('click', () => {
 		if(simple.currentNode)
 			disconnectNode(simple.currentNode);
 	});
 	el.disconnectAllBtn.addEventListener('click', disconnectLocalNodes);
-	el.loginBtn.addEventListener('click', () => { window.location.href = simple.loginUrl; });
+	el.loginBtn.addEventListener('click', () => {
+		window.location.href = simple.loginUrl;
+	});
 	el.scrollUpBtn.addEventListener('click', () => scrollChannels(-1));
 	el.scrollDownBtn.addEventListener('click', () => scrollChannels(1));
 	el.channelsViewport.addEventListener('scroll', updateScrollButtons);
@@ -98,9 +87,11 @@ function renderChannels() {
 		btn.className = 'channel-btn';
 		btn.dataset.node = channel.node;
 		btn.disabled = !simple.canModify;
+		// AllScan Mods: TouchGUI callsign-first card content v1.46.
+		// AllScan Mods: TouchGUI three-row card data v1.52.
 		// Card rows: callsign meta, description, name, location
 		btn.innerHTML = '<span class="channel-side"><span class="channel-index">' + (i + 1) + '</span>'
-			+ '<span class="channel-stats"><span class="channel-rx">—</span><span class="channel-lcnt">—</span></span></span>'
+			+ '<span class="channel-stats"><span class="channel-keyed">—</span><span class="channel-rx">—</span><span class="channel-lcnt">—</span></span></span>'
 			+ '<span class="channel-content"><span class="channel-meta">' + escapeHtml(channelMeta(channel)) + '</span>'
 			+ '<span class="channel-description">' + escapeHtml(channelDescription(channel)) + '</span>'
 			+ '<span class="channel-note"><span class="channel-note-name">' + escapeHtml(channelNote(channel)) + '</span>'
@@ -131,7 +122,6 @@ function initEventSource() {
 		simple.retryTmr = setTimeout(initEventSource, 15000);
 	};
 }
-
 function closeEventSource() {
 	clearTimeout(simple.retryTmr);
 	simple.retryTmr = null;
@@ -145,8 +135,7 @@ function getChannelStatsNodes() {
 	const nodes = [];
 	simple.channels.forEach(channel => {
 		const node = String(channel.node);
-		const number = Number(node);
-		if(number >= 2000 && number < 3000000 && !nodes.includes(node))
+		if(isStatsNode(node) && !nodes.includes(node))
 			nodes.push(node);
 	});
 	return nodes;
@@ -159,8 +148,12 @@ function getChannelStats() {
 	if(simple.statsIndex >= nodes.length)
 		simple.statsIndex = 0;
 	const node = nodes[simple.statsIndex++];
+	simple.statsReqCnt++;
 	post(simple.baseUrl + '/stats/stats.php', {node: node}, (status, text) => {
 		let delay = Math.max(2000, Math.ceil(30000 / nodes.length));
+		// Slow the request rate over time like the main page does, so that long running pages and multiple
+		// clients are less likely to exceed the ASL stats request limit (30/min)
+		delay = Math.max(delay, calcReqIntvl(simple.statsReqCnt, nodes.length));
 		let data = null;
 		if(status === 200) {
 			try { data = JSON.parse(text).data || null; } catch(e) {}
@@ -178,80 +171,47 @@ function getChannelStats() {
 		simple.statsTmr = setTimeout(getChannelStats, delay);
 	});
 }
-
 function closeChannelStats() {
 	clearTimeout(simple.statsTmr);
 }
 
 function updateChannelActivity(stats) {
 	const node = String(stats.node);
-	const now = Math.floor(Date.now() / 1000);
 	// Calculate rolling avg Tx activity indication
-	if(!simple.txCnt[node] || stats.keyups < simple.txCnt[node] || stats.txtime < simple.txTT[node]) {
-		simple.txCnt[node] = stats.keyups;
-		simple.txTim[node] = 0;
-		simple.txTT[node] = stats.txtime;
-		simple.txAvg[node] = 0;
-	}
-	let keyupDelta = stats.keyups - simple.txCnt[node];
-	let txDelta = stats.txtime - simple.txTT[node];
-	const elapsed = now - simple.txTim[node];
-	if(txDelta > 2 * elapsed || keyupDelta > elapsed / 3)
-		keyupDelta = txDelta = 0;
-	simple.txTim[node] = now;
-	const txPercent = elapsed ? Math.min(100, Math.round(100 * txDelta / elapsed)) : 0;
-	if(stats.keyed == 1)
-		simple.txAvg[node] = 100;
-	else if(simple.txAvg[node] + txPercent > 2)
-		simple.txAvg[node] = Math.round(simple.txAvg[node] / 2 + txPercent / 2);
-	else
-		simple.txAvg[node] = 0;
-	simple.txCnt[node] = stats.keyups;
-	simple.txTT[node] = stats.txtime;
+	const tx = txTracker.update(node, stats, Math.floor(Date.now() / 1000));
 	const channel = simple.channelByNode[node];
 	if(!channel)
 		return;
-	channel.activity = {active: stats.active == 1, wt: stats.wt == 1, txAverage: simple.txAvg[node],
-		rxPct: stats.busyPct, linkCnt: stats.linkCnt};
+	channel.activity = {active: stats.active == 1, wt: stats.wt == 1, txAverage: tx.avg,
+		rxPct: stats.busyPct, linkCnt: stats.linkCnt, ktf: stats.ktf, keytime: stats.keytime};
 	const button = el.channelsGrid.querySelector('[data-node="' + node + '"]');
 	if(button)
 		applyChannelActivity(button, channel.activity);
 }
 
-// Stats values are numbers, or '-' (or missing) when the node has no data
-const isNum = v => v !== undefined && v !== null && isFinite(Number(v));
+// Set a card element's text and background color. Color is null for none, ie. use the default.
+function setBadge(badge, text, color) {
+	if(!badge)
+		return;
+	badge.textContent = text;
+	badge.style.backgroundColor = color || '';
+}
 
 function applyChannelActivity(button, activity) {
 	const keyed = activity.txAverage > 5;
-	const hasRx = isNum(activity.rxPct);
-	const hasLinks = isNum(activity.linkCnt);
-	const rxPct = Number(activity.rxPct);
-	const linkCount = Number(activity.linkCnt);
+	const hasKeytime = activity.ktf !== undefined && activity.ktf !== null && activity.ktf !== '-';
 	const index = button.querySelector('.channel-index');
-	const rx = button.querySelector('.channel-rx');
-	const links = button.querySelector('.channel-lcnt');
-	if(index) {
-		index.style.backgroundColor = keyed ? 'hsl(0,100%,' + convertActivityRange(activity.txAverage, 15, 29) + '%)'
-			: (activity.active ? (activity.wt ? 'hsl(150,50%,20%)' : 'hsl(150,50%,15%)') : 'transparent');
-	}
-	if(rx) {
-		rx.textContent = hasRx ? String(activity.rxPct) + '%' : '—';
-		rx.style.backgroundColor = hasRx && rxPct > 2 ? 'hsl(125,40%,' + convertActivityRange(2 * rxPct, 10, 30) + '%)' : '';
-	}
-	if(links) {
-		links.textContent = activity.linkCnt === undefined || activity.linkCnt === null ? '—' : String(activity.linkCnt);
-		links.style.backgroundColor = hasLinks && linkCount > 2 ? 'hsl(240,40%,' + convertActivityRange(3 * linkCount, 15, 30) + '%)' : '';
-	}
+	if(index)
+		index.style.backgroundColor = indexColor(activity.txAverage, activity.active, activity.wt);
+	setBadge(button.querySelector('.channel-keyed'), hasKeytime ? String(activity.ktf) : '—',
+		keyedColor(activity.ktf, activity.keytime, activity.txAverage));
+	setBadge(button.querySelector('.channel-rx'), isNum(activity.rxPct) ? String(activity.rxPct) + '%' : '—',
+		rxColor(activity.rxPct));
+	setBadge(button.querySelector('.channel-lcnt'),
+		activity.linkCnt === undefined || activity.linkCnt === null ? '—' : String(activity.linkCnt),
+		linkColor(activity.linkCnt));
 	button.dataset.activity = keyed ? 'keyed' : (activity.active ? (activity.wt ? 'active-wt' : 'active') : 'idle');
 	button.style.backgroundColor = '';
-}
-
-function convertActivityRange(value, min, max) {
-	if(value > 100)
-		value = 100;
-	else if(value < 0)
-		value = 0;
-	return Math.round(value * (max - min) / 100 + min);
 }
 
 function handleConnectionEvent(event) {
@@ -327,7 +287,6 @@ function setStatus(label, detail, state) {
 	el.statusPanel.className = 'status-panel state-' + state;
 	document.title = label + ' - AllScan TouchGUI';
 }
-
 function updateWarning(show, directNodes) {
 	el.warningPanel.classList.toggle('hidden', !show);
 	if(!show)
@@ -335,7 +294,6 @@ function updateWarning(show, directNodes) {
 	el.warningDetail.textContent = directNodes.length ? 'Connected node(s): ' + directNodes.join(', ') : 'Nodes are connected.';
 	el.disconnectAllBtn.disabled = !simple.canModify;
 }
-
 function updateChannelButtons(activeNode) {
 	el.channelsGrid.querySelectorAll('.channel-btn').forEach(btn => {
 		const node = btn.dataset.node;
@@ -343,21 +301,18 @@ function updateChannelButtons(activeNode) {
 		btn.classList.toggle('connected-extra', simple.connectedNodes.includes(node) && node !== activeNode);
 	});
 }
-
 function connectChannel(node) {
 	if(!simple.canModify)
 		return;
 	statMsg('Connecting to channel ' + node + '...');
 	sendControl({remotenode: node, perm: 'false', button: 'connect', localnode: simple.localNode, autodisc: simple.autodisc});
 }
-
 function disconnectNode(node) {
 	if(!simple.canModify)
 		return;
 	statMsg(node === '0' ? 'Disconnecting all nodes...' : 'Disconnecting ' + node + '...');
 	sendControl({remotenode: node, perm: 'false', button: 'disconnect', localnode: simple.localNode});
 }
-
 function disconnectLocalNodes() {
 	if(!simple.canModify || !simple.connectedNodes.length)
 		return;
@@ -366,15 +321,19 @@ function disconnectLocalNodes() {
 }
 
 function sendControl(data) {
-	post(simple.baseUrl + '/astapi/connect.php', data, (status, text) =>
-		statMsg(status === 200 ? text : 'Control request failed: HTTP ' + status));
+	post(simple.baseUrl + '/astapi/connect.php', data, handleControlResponse);
+}
+function handleControlResponse(status, text) {
+	if(status === 200)
+		statMsg(text);
+	else
+		statMsg('Control request failed: HTTP ' + status);
 }
 
 function scrollChannels(direction) {
 	const amount = Math.max(120, Math.floor(el.channelsViewport.clientHeight * 0.85));
 	el.channelsViewport.scrollBy({top: direction * amount, behavior: 'smooth'});
 }
-
 function updateScrollButtons() {
 	const vp = el.channelsViewport;
 	const canScroll = vp.scrollHeight > vp.clientHeight + 2;
@@ -386,17 +345,24 @@ function updateScrollButtons() {
 function formatTouchguiStatusMessage(msg) {
 	if(typeof msg !== 'string' || msg.indexOf('ASL Ver:') !== 0)
 		return msg;
-	const lines = msg.split(/<br\s*\/?\s*>/i).map(line => line.trim());
+	const parts = msg.split(/<br\s*\/?\s*>/i);
+	const lines = [];
+	for(const part of parts)
+		lines.push(part.trim());
 	if(lines.length < 3)
 		return msg;
 	const settingsIndex = lines.indexOf('Channel driver settings:');
 	if(settingsIndex < 0 || settingsIndex === lines.length - 1)
 		return msg;
-	const settings = lines.slice(settingsIndex + 1).filter(line => line !== '')
-		.map(line => line.replace(/ Level currently set to /, ' '));
+	const settings = [];
+	for(const line of lines.slice(settingsIndex + 1)) {
+		if(line !== '')
+			settings.push(line.replace(/ Level currently set to /, ' '));
+	}
 	if(!settings.length)
 		return msg;
-	return lines.slice(0, settingsIndex).join(' - ') + '<br>Channel settings: ' + settings.join(' | ');
+	const header = lines.slice(0, settingsIndex);
+	return header.join(' - ') + '<br>Channel settings: ' + settings.join(' | ');
 }
 
 function statMsg(msg) {
@@ -407,12 +373,40 @@ function statMsg(msg) {
 
 // ---- Channel card text. Each card shows: [node - call], description, name, location ----
 
-const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Lowercase text with everything except letters and numbers removed
+function norm(s) {
+	let text = String(s || '');
+	text = text.toLowerCase();
+	return text.replace(/[^a-z0-9]/g, '');
+}
 // Collapse repeated spaces and trim separators from both ends
-const tidy = s => s.replace(/\s{2,}/g, ' ').replace(/^[\s,;:.()]+|[\s,;:.()]+$/g, '').trim();
-// Remove every match of pattern from text. Pattern group 1 is the leading separator, which is kept if it has text.
-const dropToken = (text, pattern) => text.replace(pattern, (match, prefix) => prefix && prefix.trim() ? prefix : '');
-const usPair = (a, b) => (a === 'us' && b === 'usa') || (a === 'usa' && b === 'us');
+function tidy(s) {
+	let text = s.replace(/\s{2,}/g, ' ');
+	text = text.replace(/^[\s,;:.()]+|[\s,;:.()]+$/g, '');
+	return text.trim();
+}
+// Remove every match of pattern from text. Pattern group 1 is the leading separator, which is kept if it has text
+function dropToken(text, pattern) {
+	return text.replace(pattern, function(match, prefix) {
+		if(prefix && prefix.trim())
+			return prefix;
+		return '';
+	});
+}
+// Uppercase text with everything except letters and numbers removed
+function upperAlnum(s) {
+	const text = s.replace(/[^a-z0-9]/gi, '');
+	return text.toUpperCase();
+}
+// Lowercase text with leading and trailing space removed
+function lowerTrim(s) {
+	let text = String(s || '');
+	text = text.trim();
+	return text.toLowerCase();
+}
+function usPair(a, b) {
+	return (a === 'us' && b === 'usa') || (a === 'usa' && b === 'us');
+}
 
 // Banner text for the connected channel
 function channelTitle(node) {
@@ -424,26 +418,29 @@ function channelTitle(node) {
 		nodeCall += ' - ' + String(channel.call).trim();
 	return channelLabel(channel) + ' (' + nodeCall + ')';
 }
-
 // Friendly label with the node number and callsign removed
 function channelLabel(channel) {
 	const callsign = channel.call ? String(channel.call).trim() : '';
-	const clean = text => {
+	function cleanLabel(text) {
 		text = String(text || '');
 		if(channel.node)
 			text = dropToken(text, new RegExp('(^|[\\s,;:-]+)' + escapeRegExp(channel.node) + '([\\s,;:-]*$|(?=[\\s,;:-]+))', 'g'));
 		if(callsign)
 			text = dropToken(text, new RegExp('(^|[\\s,;:.()]+)' + escapeRegExp(callsign) + '(?=$|[\\s,;:.()]+)', 'gi'));
 		return tidy(text);
-	};
-	return clean(channel.label || channel.name || '') || clean(channel.desc) || clean(channel.loc) || channel.node || '';
+	}
+	return cleanLabel(channel.label || channel.name || '') || cleanLabel(channel.desc) || cleanLabel(channel.loc) || channel.node || '';
 }
-
 function channelDescription(channel) {
 	let description = String(channel.desc || '').trim();
 	const location = String(channel.loc || '').trim();
-	const country = value => String(value || '').replace(/[^a-z]/gi, '').toUpperCase();
-	const isUS = c => c === 'US' || c === 'USA';
+	function country(value) {
+		const letters = String(value || '').replace(/[^a-z]/gi, '');
+		return letters.toUpperCase();
+	}
+	function isUS(c) {
+		return c === 'US' || c === 'USA';
+	}
 	const descMatch = description.match(/(?:^|[^a-z])(U\.?S\.?A?\.?)\.?$/i);
 	const locationMatch = location.match(/(?:^|[^a-z])(U\.?S\.?A?\.?)\.?($|[^a-z])/i);
 	// Drop a trailing US/USA that the location row already shows
@@ -451,11 +448,9 @@ function channelDescription(channel) {
 		description = description.replace(/[\s,;:-]*U\.?S\.?A?\.?\.?$/i, '');
 	return tidy(description);
 }
-
 function channelLocation(channel) {
 	return String(channel.loc || '').trim();
 }
-
 // True if the name text just repeats the description or location (exact, US/USA, containment or mostly-shared text)
 function channelNameMatchesDescription(name, description) {
 	const a = norm(name), b = norm(description);
@@ -476,17 +471,21 @@ function channelNameMatchesDescription(name, description) {
 	const sharedLength = previous[b.length];
 	return sharedLength >= 6 && sharedLength / a.length >= 0.75;
 }
-
-// Name row: the friendly label minus anything already shown in the other rows, or the location if nothing is left
+// Name row: the friendly label minus anything already shown in the other rows, or the location if nothing left
 function channelNote(channel) {
 	let text = String(channel.label || '');
-	const fields = [channel.node, channel.call, channel.desc, channel.loc]
-		.filter(value => value !== undefined && value !== null && String(value).trim() && String(value).trim() !== '-')
-		.map(value => String(value).trim())
-		.sort((a, b) => b.length - a.length);
-	fields.forEach(value => {
+	const fields = [];
+	for(const value of [channel.node, channel.call, channel.desc, channel.loc]) {
+		if(value === undefined || value === null)
+			continue;
+		const field = String(value).trim();
+		if(field && field !== '-')
+			fields.push(field);
+	}
+	// Remove longest fields first
+	fields.sort(function(a, b) { return b.length - a.length; });
+	for(const value of fields)
 		text = dropToken(text, new RegExp('(^|[\\s,;:-]+)' + escapeRegExp(value) + '(?=$|[\\s,;:-]+)', 'gi'));
-	});
 	text = tidy(text);
 	// Remove up to 3 leading words that repeat the end of the description
 	const descriptionWords = String(channel.desc || '').match(/[a-z0-9]+/gi) || [];
@@ -495,13 +494,15 @@ function channelNote(channel) {
 	let wordMatch;
 	while((wordMatch = wordPattern.exec(text)) !== null)
 		noteWords.push({value: wordMatch[0], end: wordPattern.lastIndex});
-	const isUS = w => w === 'US' || w === 'USA';
+	function isUS(w) {
+		return w === 'US' || w === 'USA';
+	}
 	let overlap = 0;
 	for(let count = Math.min(3, descriptionWords.length, noteWords.length); count > 0; count--) {
 		let matches = true;
 		for(let i = 0; i < count; i++) {
-			const descWord = descriptionWords[descriptionWords.length - count + i].replace(/[^a-z0-9]/gi, '').toUpperCase();
-			const noteWord = noteWords[i].value.replace(/[^a-z0-9]/gi, '').toUpperCase();
+			const descWord = upperAlnum(descriptionWords[descriptionWords.length - count + i]);
+			const noteWord = upperAlnum(noteWords[i].value);
 			if(isUS(descWord) && isUS(noteWord))
 				continue;
 			if(descWord !== noteWord) {
@@ -514,19 +515,23 @@ function channelNote(channel) {
 			break;
 		}
 	}
-	if(overlap)
-		text = text.slice(noteWords[overlap - 1].end).replace(/^[\s,;:.()/-]+/, '').trim();
+	if(overlap) {
+		text = text.slice(noteWords[overlap - 1].end);
+		text = text.replace(/^[\s,;:.()/-]+/, '');
+		text = text.trim();
+	}
 	if(!text || channelNameMatchesDescription(text, channel.desc) || channelNameMatchesDescription(text, channel.loc))
 		return channelLocation(channel);
 	return text;
 }
-
 function channelMeta(channel) {
-	return [channel.node, channel.call].filter(Boolean).join(' - ');
+	const parts = [];
+	if(channel.node)
+		parts.push(channel.node);
+	if(channel.call)
+		parts.push(channel.call);
+	return parts.join(' - ');
 }
-
-// ---- Fit card text to the card width: shrink the font, then squeeze or wrap ----
-
 function fitChannelMeta(button) {
 	const meta = button.querySelector('.channel-meta');
 	if(!meta || !meta.clientWidth)
@@ -546,7 +551,6 @@ function fitChannelMeta(button) {
 		}
 	}
 }
-
 function fitChannelText(label, maxFontSize, minFontSize) {
 	if(!label || !label.clientWidth)
 		return;
@@ -576,11 +580,9 @@ function fitChannelText(label, maxFontSize, minFontSize) {
 		label.style.whiteSpace = '';
 	}
 }
-
 function fitChannelDescription(button) {
 	fitChannelText(button.querySelector('.channel-description'), 18, 13);
 }
-
 function fitChannelLabel(button) {
 	const note = button.querySelector('.channel-note-name');
 	const location = button.querySelector('.channel-location');
@@ -592,9 +594,10 @@ function fitChannelLabel(button) {
 	location.style.position = 'absolute';
 	location.style.visibility = 'hidden';
 	fitChannelText(location);
+	// AllScan Mods: TouchGUI US/USA note-location collapse v1.69.
 	// Collapse a US/USA name and location into the one row
-	let noteText = String(note.textContent || '').trim().toLowerCase();
-	const locationText = String(location.textContent || '').trim().toLowerCase();
+	let noteText = lowerTrim(note.textContent);
+	const locationText = lowerTrim(location.textContent);
 	if(usPair(norm(noteText), norm(locationText))) {
 		note.textContent = location.textContent;
 		fitChannelText(note);
@@ -605,57 +608,52 @@ function fitChannelLabel(button) {
 	location.style.position = 'static';
 	location.style.visibility = 'visible';
 }
-
 function fitChannelCard(button) {
 	fitChannelMeta(button);
 	fitChannelDescription(button);
 	fitChannelLabel(button);
 }
-window.addEventListener('resize', () => document.querySelectorAll('.channel-btn').forEach(fitChannelCard));
+window.addEventListener('resize', fitAllChannelCards);
+function fitAllChannelCards() {
+	for(const button of document.querySelectorAll('.channel-btn'))
+		fitChannelCard(button);
+}
 
 // ---- Helpers ----
-
-const unique = items => Array.from(new Set(items.map(String))).filter(Boolean);
+// Strings from items, without duplicates or empty values
+function unique(items) {
+	const out = [];
+	for(const item of items) {
+		const text = String(item);
+		if(text && !out.includes(text))
+			out.push(text);
+	}
+	return out;
+}
 
 const HTML_ESCAPES = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'};
-const escapeHtml = txt => String(txt).replace(/[&<>"']/g, c => HTML_ESCAPES[c]);
-const escapeRegExp = txt => String(txt).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function escapeHtml(txt) {
+	return String(txt).replace(/[&<>"']/g, function(c) {
+		return HTML_ESCAPES[c];
+	});
+}
+function escapeRegExp(txt) {
+	return String(txt).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 // The Disconnect before Connect setting is remembered per local node in localStorage
 function initAutodiscPreference() {
-	try {
-		const value = localStorage.getItem(simple.autodiscStorageKey);
-		if(value === 'true' || value === 'false')
-			simple.autodisc = value === 'true';
-		else {
-			simple.autodisc = simple.autodiscDefault;
-			localStorage.setItem(simple.autodiscStorageKey, simple.autodisc ? 'true' : 'false');
-		}
-	} catch(e) {
-		simple.autodisc = simple.autodiscDefault;
-	}
+	simple.autodisc = simple.autodiscPref.load();
 	updateAutodiscButton();
 }
-
 function toggleAutodiscPreference() {
 	simple.autodisc = !simple.autodisc;
-	try { localStorage.setItem(simple.autodiscStorageKey, simple.autodisc ? 'true' : 'false'); } catch(e) {}
+	simple.autodiscPref.save(simple.autodisc);
 	updateAutodiscButton();
 }
-
 function updateAutodiscButton() {
 	if(!el.autodiscBtn)
 		return;
 	el.autodiscBtn.textContent = 'Disconnect before Connect: ' + (simple.autodisc ? 'ON' : 'OFF');
 	el.autodiscBtn.setAttribute('aria-pressed', simple.autodisc ? 'true' : 'false');
 }
-
-function handleAutodiscStorage(event) {
-	if(event.key === simple.autodiscStorageKey && (event.newValue === 'true' || event.newValue === 'false')) {
-		simple.autodisc = event.newValue === 'true';
-		updateAutodiscButton();
-	}
-}
-
-window.simpleInit = simpleInit;
-})();
