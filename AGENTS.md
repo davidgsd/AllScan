@@ -1,11 +1,11 @@
 # AllScan
 
-AllStarLink Favorites Management & Scanning Web App
-Author: David Gleason (NR9V). License: GPL-3.0.
+AllStarLink Favorites Management & Scanning Web App<br>
+Author: David Gleason (NR9V). License: GPL-3.0.<br>
 Repo: https://github.com/davidgsd/AllScan
 
 ## What it does
-- Dashboard Table or Grid views of user's AllStarLink "Favorites" (list of remote nodes)
+- Dashboard Table or Grid views of user's AllStarLink "Favorites" (list of remote nodes)<br>
   with live status (last keyed, Rx%, connected link count) from the ASL Stats API
 - One-click connect/disconnect of favorite nodes via Asterisk Manager Interface (AMI)
 - Add/Delete/Edit favorites (updates `favorites.ini` on the node)
@@ -76,12 +76,12 @@ Repo: https://github.com/davidgsd/AllScan
 - HTML generation: through `Html` class methods (not inline echo)
 - Files should not mix languages eg. ideally no HTML, CSS, JS, or SQL in PHP files
 - Code should emphasize readability and simplicity
-- Avoid chained-call code and non-standard / esoteric / unusual JS without approval.
-  Things like `const x; ... x.forEach(...)` or
-  `const escapeRegExp = txt => String(txt).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');` are fine,
-  but avoid anything like
-  `.then(r => r.text().then(text => [...])).catch(() => [0, '']).then...` or chained-calls
-  that span multiple lines
+- Avoid chained-call code and non-standard / esoteric / unusual JS without approval.<br>
+  The following examples are fine and should not be changed:<br>
+  `ELEMENT_IDS.forEach(id => el[id] = $(id)); // This is clear and elegant`<br>
+  `const escapeRegExp = txt => String(txt).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');`<br>
+  But avoid chained-calls that span multiple lines or that look like a run-on sentence eg.<br>
+  `.then(r => r.text().then(text => [...])).catch(() => [0, '']).then...`
 - Follow general style conventions used in the PHP code
 
 ## Don't
