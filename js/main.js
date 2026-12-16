@@ -435,16 +435,14 @@ function sortFavStats(col) {
 		favStatsSortAsc = !favStatsSortAsc;
 	else {
 		favStatsSortCol = col;
-		favStatsSortAsc = false;
+		favStatsSortAsc = col == 5;
 	}
 	const tbody = table.tBodies[0];
 	const rows = Array.from(tbody.rows);
 	var sortedRows = rows.map(function(row, index) {
 		var text = row.cells[col] ? row.cells[col].textContent.trim() : '';
-		if(col == 5) {
-			let s = toSeconds(text);
-			text = s > 0 ? 1.0/s : s;
-		}
+		if(col == 5)
+			text = toSeconds(text);
 		var value = parseFloat(text);
 		return {row:row, index:index, value:value, missing:isNaN(value)};
 	});
