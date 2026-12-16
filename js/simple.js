@@ -32,8 +32,7 @@ function simpleInit() {
 	simple.baseUrl = cfg.baseUrl || '';
 	simple.loginUrl = cfg.loginUrl || (simple.baseUrl + '/user/');
 	simple.localNode = cfg.localNode || '';
-	for(const id of ELEMENT_IDS)
-		el[id] = $(id);
+	ELEMENT_IDS.forEach(id => el[id] = $(id));
 	simple.autodiscPref = new AutodiscPref(simple.localNode, simple.autodiscDefault);
 	initAutodiscPreference();
 	if(cfg.startupMessages)
@@ -91,7 +90,7 @@ function renderChannels() {
 		// AllScan Mods: TouchGUI three-row card data v1.52.
 		// Card rows: callsign meta, description, name, location
 		btn.innerHTML = '<span class="channel-side"><span class="channel-index">' + (i + 1) + '</span>'
-			+ '<span class="channel-stats"><span class="channel-keyed">—</span><span class="channel-rx">—</span><span class="channel-lcnt">—</span></span></span>'
+			+ '<span class="channel-keyed">—</span><span class="channel-rx">—</span><span class="channel-lcnt">—</span></span>'
 			+ '<span class="channel-content"><span class="channel-meta">' + escapeHtml(channelMeta(channel)) + '</span>'
 			+ '<span class="channel-description">' + escapeHtml(channelDescription(channel)) + '</span>'
 			+ '<span class="channel-note"><span class="channel-note-name">' + escapeHtml(channelNote(channel)) + '</span>'
@@ -637,9 +636,7 @@ function escapeHtml(txt) {
 		return HTML_ESCAPES[c];
 	});
 }
-function escapeRegExp(txt) {
-	return String(txt).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+const escapeRegExp = txt => String(txt).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // The Disconnect before Connect setting is remembered per local node in localStorage
 function initAutodiscPreference() {

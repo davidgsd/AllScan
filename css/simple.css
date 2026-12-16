@@ -3,6 +3,7 @@
 --btn:#263646;
 --warn:#ffcf3f;
 --warn-bg:#3b2d08;
+--cell-line:#2f4559;
 }
 * {
 box-sizing:border-box;
@@ -236,10 +237,10 @@ position:relative;
 display:grid;
 grid-template-columns:auto 1fr;
 grid-template-rows:auto;
-gap:3px 4px;
+gap:0 12px;
 align-items:stretch;
 min-height:86px;
-padding:8px;
+padding:0 8px 0 0;
 border:2px solid #2f4559;
 border-radius:8px;
 background:#162331;
@@ -264,39 +265,29 @@ grid-column:1;
 grid-row:1;
 display:flex;
 flex-direction:column;
-align-items:flex-start;
-justify-content:flex-start;
-gap:4px;
-min-width:52px;
+width:52px;
+border-right:1px solid var(--cell-line);
 }
-.channel-index {
+.channel-side span {
+flex:1 1 0;
 display:flex;
 align-items:center;
 justify-content:center;
-width:34px;
-height:20px;
-flex:0 0 20px;
-line-height:1;
-border-radius:8px;
-background:#2f4255;
-color:#dce8f2;
-font-weight:bold;
-}
-.channel-stats {
-display:flex;
-flex-direction:column;
-align-items:flex-start;
-gap:2px;
 min-width:0;
-font-size:12px;
-font-weight:normal;
+border-bottom:1px solid var(--cell-line);
+font-size:16px;
 line-height:1;
-color:#c8d8e5;
+color:#e8eef4;
 white-space:nowrap;
 }
-.channel-stats span {
-padding:1px 4px;
-border-radius:8px;
+.channel-side span:last-child {
+border-bottom:0;
+border-radius:0 0 0 6px;
+}
+.channel-side .channel-index {
+border-radius:6px 0 0 0;
+font-size:18px;
+font-weight:bold;
 }
 .channel-content {
 grid-column:2;
@@ -307,6 +298,7 @@ justify-content:flex-start;
 align-items:center;
 min-width:0;
 width:100%;
+padding:8px 0;
 box-sizing:border-box;
 overflow:visible;
 container-type:inline-size;
@@ -475,18 +467,20 @@ grid-template-columns:repeat(auto-fit, minmax(calc(145px + 5ch), 1fr));
 }
 .channel-btn {
 min-height:82px;
-padding:7px;
+padding:0 7px 0 0;
+column-gap:11px;
 }
-.channel-index {
-width:30px;
-height:15px;
-flex-basis:15px;
+.channel-content {
+padding:7px 0;
 }
 .channel-side {
-min-width:48px;
+width:48px;
 }
-.channel-stats {
-font-size:11px;
+.channel-side span {
+font-size:14px;
+}
+.channel-side .channel-index {
+font-size:16px;
 }
 .simple-footer {
 grid-template-columns:1fr;
@@ -524,6 +518,12 @@ min-height:78px;
 }
 .channel-meta {
 font-size:12px;
+}
+.channel-side span {
+font-size:13px;
+}
+.channel-side .channel-index {
+font-size:15px;
 }
 }
 @media (max-width:430px) {
