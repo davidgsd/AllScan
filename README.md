@@ -131,6 +131,9 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 3. Other features that are highly requested or that seem like a good fit
 
 # Release Notes
+**v1.12 2026-12-16**<br>
+Keyed column sort optimization.
+
 **v1.11 2026-12-15**<br>
 TouchGUI CSS optimizations.
 

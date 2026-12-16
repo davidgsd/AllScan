@@ -202,7 +202,8 @@ function buildFavList($favs, $astdb) {
 		// Remove redundant call sign data from the description
 		if(strpos($name, $call) !== false && strpos($desc, "$call ") !== false)
 			$desc = trim(str_replace($call, '', $desc), $trimchars);
-		// Shorten long names
+		// Shorten long names, remove other redundant info
+		$loc = str_replace([' [USA]'], '', $loc);
 		if(strlen($name) > 33)
 			$name = substr($name, 0, 33) . '&hellip;';
 		//$msg[] = $name;
