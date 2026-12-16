@@ -441,8 +441,10 @@ function sortFavStats(col) {
 	const rows = Array.from(tbody.rows);
 	var sortedRows = rows.map(function(row, index) {
 		var text = row.cells[col] ? row.cells[col].textContent.trim() : '';
-		if(col == 5)
-			text = toSeconds(text);
+		if(col == 5) {
+			let s = toSeconds(text);
+			text = s > 0 ? 1.0/s : s;
+		}
 		var value = parseFloat(text);
 		return {row:row, index:index, value:value, missing:isNaN(value)};
 	});
