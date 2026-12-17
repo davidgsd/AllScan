@@ -1,6 +1,7 @@
 // AllScan shared functions, used by both the main page (main.js) and the TouchGUI (simple.js)
 // This file must be loaded before main.js or simple.js
 const $ = id => document.getElementById(id);
+let c0;
 
 // POST url-encoded data. cb(status, responseText) is called when done; status is 0 if the request failed
 async function post(url, data, cb) {
@@ -204,7 +205,7 @@ function indexColor(txAvg, active, wt, keytime) {
 // values can be inconsistent. Some nodes never show keyed=1 even when they are in fact keyed; some nodes
 // show an old keytime yet TxAvg indicates recent activity. Don't show bgnd color if data not consistent
 function keyedColor(ktf, keytime, txAvg) {
-	if(ktf === undefined || ktf === null || ktf === '-')
+	if(ktf === undefined || ktf === null || ktf === '-' || keytime > 86400)
 		return null;
 	if(keytime > 600 && txAvg > 10)
 		return null;

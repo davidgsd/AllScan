@@ -91,7 +91,7 @@ function renderChannels() {
 		// AllScan Mods: TouchGUI three-row card data v1.52.
 		// Card rows: callsign meta, description, name, location
 		btn.innerHTML = '<span class="channel-side"><span class="channel-index">' + (i + 1) + '</span>'
-			+ '<span class="channel-keyed">—</span><span class="channel-rx">—</span><span class="channel-lcnt">—</span></span>'
+			+ '<span class="channel-keyed">-</span><span class="channel-rx">-</span><span class="channel-lcnt">-</span></span>'
 			+ '<span class="channel-content"><span class="channel-meta">' + escapeHtml(channelMeta(channel)) + '</span>'
 			+ '<span class="channel-description">' + escapeHtml(channelDescription(channel)) + '</span>'
 			+ '<span class="channel-note"><span class="channel-note-name">' + escapeHtml(channelNote(channel)) + '</span>'
@@ -167,8 +167,14 @@ function applyChannelActivity(button, activity) {
 	const keyed = activity.txAverage > 5;
 	const hasKeytime = activity.ktf !== undefined && activity.ktf !== null && activity.ktf !== '-';
 	const index = button.querySelector('.channel-index');
-	if(index)
+	if(index) {
+		// Highlight Fav#
+		if(c0)
+			c0.style.textDecoration = 'none';
+		c0 = index;
 		index.style.backgroundColor = indexColor(activity.txAverage, activity.active, activity.wt);
+		index.style.textDecoration = 'underline';
+	}
 	setBadge(button.querySelector('.channel-keyed'), hasKeytime ? String(activity.ktf) : '—',
 		keyedColor(activity.ktf, activity.keytime, activity.txAverage));
 	setBadge(button.querySelector('.channel-rx'), isNum(activity.rxPct) ? String(activity.rxPct) + '%' : '—',

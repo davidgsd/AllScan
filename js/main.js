@@ -4,7 +4,7 @@ const statsDir = 'stats/';
 const apiDir = 'api/';
 
 let source, evtSrcUrl, evtSrcRldTmr, statsPoller;
-let hbcnt = 0, pgTitle, c0;
+let hbcnt = 0, pgTitle;
 let lastStatMsg = '', localNode, lnodes = [];
 const txTracker = new TxTracker();
 // DOM elements

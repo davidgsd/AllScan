@@ -131,6 +131,9 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 3. Other features that are highly requested or that seem like a good fit
 
 # Release Notes
+**v1.14 2026-12-16**<br>
+CSS optimizations.
+
 **v1.13 2026-12-16**<br>
 Additional refactoring and optimization of JavaScript code with help from Claude. The TouchGUI ASL stats polling should now be faster and more reliable eg. in cases of network connectivity drops, invalid responses, etc.
 
