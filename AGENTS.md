@@ -131,5 +131,4 @@ Repo: https://github.com/davidgsd/AllScan (public, default branch `main`)
 - AllStarLink ASL3 can be installed on a Debian VM as documented at `https://allstarlink.github.io/install/debian/install/`
 - Verify by running on a node that has ASL3 installed and accessing AllScan through the web interface
 - The app expects ASL to be running for live features
-- Check PHP syntax: `php -l <file>`
-- There is no automated test suite. For JS/CSS changes an agent can check behavior in headless Chromium (Playwright) with the SSE `EventSource` and the POST endpoints faked, comparing old vs new file versions. If a harness is added to the repo, document it here
+- There is no automated test suite. For JS/CSS changes an agent can check behavior in headless Chromium (Playwright) with the SSE `EventSource` and the POST endpoints faked, comparing old vs. new file versions. If a harness is added to the repo, document it here
