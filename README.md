@@ -1,7 +1,7 @@
 # AllScan
 AllStar Favorites Management &amp; Scanning Web App
 
-See [screenshot.png](https://github.com/davidgsd/AllScan/blob/main/screenshot.png) for an example of the AllScan GUI. AllScan is a free and open-source web app that provides Favorites Management features, AllStarLink Stats integration, and connection monitoring and control functions.
+See [Screenshot.png](https://github.com/davidgsd/AllScan/blob/main/screenshot.png) (Main View) and [TouchGUI.jpg](https://github.com/davidgsd/AllScan/blob/main/docs/screenshots/TouchGUI.jpg) (Touchscreen-optimized GUI View) for examples of the AllScan GUI. AllScan is a free and open-source web app that provides Favorites Management features, AllStarLink Stats integration, and connection monitoring and control functions.
 * Shows your favorites in a Dashboard summary table with Keyed status, Connected Node count and other statistics.
 * Continually scans the status of each favorite using ASL's Statistics API and shows which favorites are active and have recently been active.
 * Allows favorites to be connected with a single click (optionally automatically disconnecting any currently connected nodes first).
@@ -38,7 +38,6 @@ Additional screenshots:
 [Cfgs.png](https://github.com/davidgsd/AllScan/blob/main/docs/screenshots/cfgs.png)
 [Users.png](https://github.com/davidgsd/AllScan/blob/main/docs/screenshots/users.png)
 [Settings.png](https://github.com/davidgsd/AllScan/blob/main/docs/screenshots/settings.png)
-[TouchGUI.jpg](https://github.com/davidgsd/AllScan/blob/main/docs/screenshots/TouchGUI.jpg)
 
 Multiple copies of AllScan can be installed on one node (server) if desired, each with their own separate configuration, Favorites, and/or different node numbers. Just make copies of the /var/www/html/allscan/ dir eg. to "allscan2" and update the config settings accordingly on the Cfgs Tab.
 
