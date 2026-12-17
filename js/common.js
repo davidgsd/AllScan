@@ -1,8 +1,6 @@
 // AllScan shared functions, used by both the main page (main.js) and the TouchGUI (simple.js)
 // This file must be loaded before main.js or simple.js
-function $(id) {
-	return document.getElementById(id);
-}
+const $ = id => document.getElementById(id);
 
 // POST url-encoded data. cb(status, responseText) is called when done; status is 0 if the request failed
 async function post(url, data, cb) {
@@ -32,15 +30,10 @@ function convertRange(val, min, max) {
 }
 
 // Stats values are numbers, or '-' (or missing) when the node has no data
-function isNum(v) {
-	return v !== undefined && v !== null && isFinite(Number(v));
-}
+const isNum = v => v !== undefined && v !== null && isFinite(Number(v));
 
 // Node numbers that ASL stats can be requested for. Skips private and EchoLink node#s.
-function isStatsNode(node) {
-	node = Number(node);
-	return node >= 2000 && node < 3000000;
-}
+const isStatsNode = node => Number(node) >= 2000 && Number(node) < 3000000;
 
 function calcReqIntvl(statsReqCnt, favsCnt) {
 	// Do initial stats requests quickly to populate Favs table then reduce request rate so if multiple
@@ -56,6 +49,103 @@ function calcReqIntvl(statsReqCnt, favsCnt) {
 	if(statsReqCnt > 2 * favsCnt || statsReqCnt > 20)
 		return 2000; // 30/min after initial scan
 	return 1000;
+}
+
+// ASL stats: requests the stats for one node at a time, cycling through a list of nodes. Used by both Views
+// so that they have the same request timing and error handling. Options:
+//   url: the stats request URL
+//   getNodes(): returns the array of node#s to scan
+//   onStats(stats, status): called with the stats for each node, and the status message
+//   onMsg(msg): optional, called with scan messages
+//   onError(msg): optional, called with HTTP errors, the first time one occurs
+class StatsPoller {
+	constructor(options) {
+		this.options = options;
+		this.idx = 0;      // Index of the next node to request
+		this.reqCnt = 0;   // Count of requests made
+		this.nodeCnt = 0;  // Count of nodes being scanned
+		this.err = false;  // Set once an HTTP error has been reported, until the next successful response
+		this.tmr = null;
+	}
+	// Request the next node's stats in delay ms
+	start(delay) {
+		clearTimeout(this.tmr);
+		this.tmr = setTimeout(() => this.request(), delay);
+	}
+	stop() {
+		clearTimeout(this.tmr);
+	}
+	// Start again in delay ms with the request rate starting over, eg. after going back online
+	restart(delay) {
+		this.reqCnt = 0;
+		this.start(delay);
+	}
+	request() {
+		// ASL API request limit is 30 reqs/minute. In case of multiple users ideally do no
+		// more than one req per 4 secs and increase that time if any requests return an error.
+		const nodes = this.options.getNodes();
+		this.nodeCnt = nodes.length;
+		if(this.nodeCnt == 0)
+			return;
+		if(this.idx >= this.nodeCnt)
+			this.idx = 0;
+		const node = nodes[this.idx];
+		//statMsg('Requesting ASL Stats for ' + node + '...');
+		//var parms = 'node=' + rnodes.join(',');
+		this.reqCnt++;
+		post(this.options.url, {node: node}, (status, text) => this.handleResponse(status, text));
+	}
+	handleResponse(status, text) {
+		if(status != 200) {
+			this.error('/stats/ HTTP error ' + status + '. Retrying in 15 Secs...');
+			return;
+		}
+		// statMsg('statsResponse: ' + xhs.responseText);
+		let data;
+		try {
+			data = JSON.parse(text).data;
+		} catch(e) {}
+		// Data structure: event=stats; status=LogMsg; stats=statsStruct
+		if(!data) {
+			this.error('/stats/ invalid response. Retrying in 15 Secs...');
+			return;
+		}
+		if(data.stats === undefined) {
+			if(data.retcode == 404) {
+				this.msg('ASL Stats 404 response for node ' + data.node + '. Check node number.');
+				this.idx++;
+				this.start(calcReqIntvl(this.reqCnt, this.nodeCnt));
+				return;
+			}
+			if(data.retcode != 429) {
+				this.msg(data.status + '. Will retry in 15 Seconds...');
+				this.idx++;
+			}
+			this.start(15000);
+			return;
+		}
+		this.idx++;
+		this.options.onStats(data.stats, data.status);
+		let tms = calcReqIntvl(this.reqCnt, this.nodeCnt);
+		// Don't request stats for same node more than every ~30s
+		if(tms * this.nodeCnt < 30000 && this.reqCnt >= 2 * this.nodeCnt)
+			tms = 30000 / this.nodeCnt;
+		this.start(tms);
+		this.err = false;
+	}
+	// Report an error the first time it happens, and try the same node again in 15 secs
+	error(msg) {
+		if(!this.err) {
+			if(this.options.onError)
+				this.options.onError(msg);
+			this.err = true;
+		}
+		this.start(15000);
+	}
+	msg(text) {
+		if(this.options.onMsg)
+			this.options.onMsg(text);
+	}
 }
 
 // Rolling avg Tx activity indication for each node, from successive ASL stats samples
@@ -97,9 +187,7 @@ class TxTracker {
 
 // Background colors for the stats elements. These return a CSS color, or null if the element
 // should have none. indexColor() returns 'transparent' instead
-function hsl(h, s, l) {
-	return 'hsl(' + h + ',' + s + '%,' + l + '%)';
-}
+const hsl = (h, s, l) => 'hsl(' + h + ',' + s + '%,' + l + '%)';
 // # column: red when Tx is active, or when recently keyed (if keytime is passed), else green if the
 // node is active, and darker green if it is also a web transceiver
 function indexColor(txAvg, active, wt, keytime) {

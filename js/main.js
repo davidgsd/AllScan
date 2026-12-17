@@ -3,9 +3,8 @@ const astApiDir = 'astapi/';
 const statsDir = 'stats/';
 const apiDir = 'api/';
 
-let source, evtSrcUrl, evtSrcRldTmr, statsTmr;
-let hbcnt = 0, pgTitle, favsCnt = 0, c0;
-let statsIdx = 0, statsReqCnt = 0, statsErr = false;
+let source, evtSrcUrl, evtSrcRldTmr, statsPoller;
+let hbcnt = 0, pgTitle, c0;
 let lastStatMsg = '', localNode, lnodes = [];
 const txTracker = new TxTracker();
 // DOM elements
@@ -32,7 +31,14 @@ function asInit(url) {
 	window.addEventListener('online', handleOnlineEvent);
 	window.addEventListener('offline', handleOfflineEvent);
 	// Init ASL stats & API functions
-	statsTmr = setTimeout(getStats, 250);
+	statsPoller = new StatsPoller({
+		url: statsDir + 'stats.php',
+		getNodes: getFavNodes,
+		onStats: updateFavStats,
+		onMsg: scanMsg,
+		onError: statMsg
+	});
+	statsPoller.start(250);
 }
 
 function initEventSrc() {
@@ -71,22 +77,19 @@ function handleEventSourceError(event) {
 function handleOnlineEvent() {
 	statMsg('Online event received: Restarting EventSrc & Stats in 15 Seconds...');
 	evtSrcRldTmr = setTimeout(initEventSrc, 14750);
-	statsTmr = setTimeout(getStats, 15000);
-	statsReqCnt = 0;
+	statsPoller.restart(15000);
 }
 function handleOfflineEvent() {
 	statMsg('Offline event received');
 	clearTimeout(evtSrcRldTmr);
-	clearTimeout(statsTmr);
+	statsPoller.stop();
 }
 
 // ASL stats: request one favorite's stats at a time and show them in the Favorites table
-function getStats() {
-	// ASL API request limit is 30 reqs/minute. In case of multiple users ideally do no
-	// more than one req per 4 secs and increase that time if any requests return an error.
+function getFavNodes() {
 	// No favorites table exists if no favorites have been added yet
 	if(!ftbl)
-		return;
+		return [];
 	// Parse favorites table for node numbers
 	const nodes = [];
 	for(let r = 1; r < ftbl.rows.length; r++) {
@@ -94,46 +97,9 @@ function getStats() {
 		if(isStatsNode(node)) // Skip EchoLink / invalid node#s
 			nodes.push(node);
 	}
-	favsCnt = nodes.length;
-	if(favsCnt == 0)
-		return;
-	if(statsIdx >= favsCnt)
-		statsIdx = 0;
-	const node = nodes[statsIdx];
-	//statMsg('Requesting ASL Stats for ' + node + '...');
-	//var parms = 'node=' + rnodes.join(',');
-	post(statsDir + 'stats.php', {node: node}, handleStatsResponse);
-	statsReqCnt++;
+	return nodes;
 }
-function handleStatsResponse(status, text) {
-	if(status != 200) {
-		if(!statsErr) {
-			statMsg('/stats/ HTTP error ' + status + '. Retrying in 15 Secs...');
-			statsErr = true;
-		}
-		statsTmr = setTimeout(getStats, 15000);
-		return;
-	}
-	// statMsg('statsResponse: ' + xhs.responseText);
-	const resp = JSON.parse(text);
-	// Data structure: event=stats; status=LogMsg; stats=statsStruct
-	const data = resp.data;
-	if(data.stats === undefined) {
-		if(data.retcode == 404) {
-			scanMsg('ASL Stats 404 response for node ' + data.node + '. Check node number.');
-			statsIdx++;
-			statsTmr = setTimeout(getStats, calcReqIntvl(statsReqCnt, favsCnt));
-			return;
-		}
-		if(data.retcode != 429) {
-			scanMsg(data.status + '. Will retry in 15 Seconds...');
-			statsIdx++;
-		}
-		statsTmr = setTimeout(getStats, 15000);
-		return;
-	}
-	statsIdx++;
-	const s = data.stats;
+function updateFavStats(s, status) {
 	const time = unixtime();
 	// Update favs table
 	if(!ftbl)
@@ -155,7 +121,7 @@ function handleStatsResponse(status, text) {
 		c0.style.textDecoration = 'underline';
 		// Show stats
 		const txInfo = (s.keyed != 1 && txAvg) ? (' Tx%=' + txAvg + ' ' + tx.txd + '/' + tx.ttd) : '';
-		scanMsg(c0.innerHTML + ': ' + data.status + txInfo);
+		scanMsg(c0.innerHTML + ': ' + status + txInfo);
 		//statMsg(c0.innerHTML + ': ' + resp.data.status + s2);
 		// Highlight # column red, {6-100%} -> 15%-30% lum
 		const keytime = (s.ktf !== '-') ? s.keytime : undefined;
@@ -167,12 +133,6 @@ function handleStatsResponse(status, text) {
 		// Highlight LCnt column blue, {3-33+} -> 15%-30% lum
 		setStatCell(cells[7], s.linkCnt, linkColor(s.linkCnt));
 	}
-	let tms = calcReqIntvl(statsReqCnt, favsCnt);
-	// Don't request stats for same node more than every ~30s
-	if(tms * n < 30000 && statsReqCnt >= 2 * n)
-		tms = 30000 / n;
-	statsTmr = setTimeout(getStats, tms);
-	statsErr = false;
 }
 function setStatCell(cell, val, color) {
 	cell.innerHTML = val;
@@ -189,13 +149,9 @@ function statMsg(msg) {
 	statmsg.scrollTop = statmsg.scrollHeight;
 	lastStatMsg = msg;
 }
-function scanMsg(msg) {
-	scanmsg.innerHTML = msg;
-}
+const scanMsg = msg => scanmsg.innerHTML = msg;
 
-function handleErrMsgEvent(event) {
-	statMsg('ERROR: ' + JSON.parse(event.data).status);
-}
+const handleErrMsgEvent = event => statMsg('ERROR: ' + JSON.parse(event.data).status);
 function handleConnectionEvent(event) {
 	const data = JSON.parse(event.data);
 	statMsg(data.status);
@@ -374,9 +330,7 @@ function astrestart() {
 	// Reinit Event Source
 	evtSrcRldTmr = setTimeout(initEventSrc, 1000);
 }
-function sendCmd(script, data) {
-	post(astApiDir + script, data, handleCmdResponse);
-}
+const sendCmd = (script, data) => post(astApiDir + script, data, handleCmdResponse);
 function handleCmdResponse(status, text) {
 	if(status === 200)
 		statMsg(text);
@@ -395,9 +349,7 @@ function setNodeBox(n) {
 	if(rnode)
 		rnode.value = n;
 }
-function unixtime() {
-	return Math.floor(Date.now() / 1000);
-}
+const unixtime = () => Math.floor(Date.now() / 1000);
 function varDump(v) {
 	const logLines = ["Property (Typeof): Value", `Var (${typeof v}): ${v}`];
 	for(const prop in v)
@@ -435,7 +387,7 @@ function sortFavStats(col) {
 		favStatsSortAsc = !favStatsSortAsc;
 	else {
 		favStatsSortCol = col;
-		favStatsSortAsc = col == 5;
+		favStatsSortAsc = (col == 5);
 	}
 	const tbody = table.tBodies[0];
 	const rows = Array.from(tbody.rows);
@@ -479,9 +431,7 @@ function toSeconds(str) {
 	return total;
 }
 
-function favNodeCells() {
-	return document.querySelectorAll('#favs td.nodeNum');
-}
+const favNodeCells = () => document.querySelectorAll('#favs td.nodeNum');
 
 function selectFavorite(cell) {
 	if(!cell) return;
@@ -599,9 +549,7 @@ function openScheduleDialog() {
 	$('scheduleModal').hidden = false;
 	schedPost({action: 'list'}, schedRender);
 }
-function closeScheduleDialog() {
-	$('scheduleModal').hidden = true;
-}
+const closeScheduleDialog = () => $('scheduleModal').hidden = true;
 function scheduleBackdrop(event) {
 	if(event.target && event.target.id === 'scheduleModal') closeScheduleDialog();
 }

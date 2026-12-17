@@ -12,9 +12,7 @@ const simple = {
 	baseUrl: '',
 	loginUrl: '',
 	localNode: '',
-	statsTmr: null,
-	statsIndex: 0,
-	statsReqCnt: 0,
+	statsPoller: null,
 	retryTmr: null
 };
 const txTracker = new TxTracker();
@@ -42,7 +40,12 @@ function simpleInit() {
 	updateReadOnlyPanel();
 	setStatus('NO CONNECTION', 'Waiting for node status...', 'idle');
 	initEventSource();
-	getChannelStats();
+	simple.statsPoller = new StatsPoller({
+		url: simple.baseUrl + '/stats/stats.php',
+		getNodes: getChannelStatsNodes,
+		onStats: updateChannelActivity
+	});
+	simple.statsPoller.start(250);
 }
 
 function bindControls() {
@@ -65,13 +68,11 @@ function bindControls() {
 	window.addEventListener('resize', updateScrollButtons);
 	window.addEventListener('beforeunload', () => {
 		closeEventSource();
-		closeChannelStats();
+		simple.statsPoller.stop();
 	});
 }
 
-function updateReadOnlyPanel() {
-	el.readonlyPanel.classList.toggle('hidden', simple.canModify);
-}
+const updateReadOnlyPanel = () => el.readonlyPanel.classList.toggle('hidden', simple.canModify);
 
 function renderChannels() {
 	simple.channelByNode = {};
@@ -140,40 +141,6 @@ function getChannelStatsNodes() {
 	return nodes;
 }
 
-function getChannelStats() {
-	const nodes = getChannelStatsNodes();
-	if(!nodes.length)
-		return;
-	if(simple.statsIndex >= nodes.length)
-		simple.statsIndex = 0;
-	const node = nodes[simple.statsIndex++];
-	simple.statsReqCnt++;
-	post(simple.baseUrl + '/stats/stats.php', {node: node}, (status, text) => {
-		let delay = Math.max(2000, Math.ceil(30000 / nodes.length));
-		// Slow the request rate over time like the main page does, so that long running pages and multiple
-		// clients are less likely to exceed the ASL stats request limit (30/min)
-		delay = Math.max(delay, calcReqIntvl(simple.statsReqCnt, nodes.length));
-		let data = null;
-		if(status === 200) {
-			try { data = JSON.parse(text).data || null; } catch(e) {}
-		}
-		if(status === 429 || (data && data.retcode == 429)) {
-			simple.statsIndex = Math.max(0, simple.statsIndex - 1);
-			delay = 15000;
-		} else if(data && data.stats && String(data.stats.node) === node) {
-			updateChannelActivity(data.stats);
-		} else if(status !== 200 && status !== 0) {
-			delay = 15000;
-		} else if(data && data.retcode != 404) {
-			delay = 15000;
-		}
-		simple.statsTmr = setTimeout(getChannelStats, delay);
-	});
-}
-function closeChannelStats() {
-	clearTimeout(simple.statsTmr);
-}
-
 function updateChannelActivity(stats) {
 	const node = String(stats.node);
 	// Calculate rolling avg Tx activity indication
@@ -219,9 +186,7 @@ function handleConnectionEvent(event) {
 		statMsg(data.status);
 }
 
-function handleErrMsgEvent(event) {
-	statMsg('ERROR: ' + JSON.parse(event.data).status);
-}
+const handleErrMsgEvent = event => statMsg('ERROR: ' + JSON.parse(event.data).status);
 
 function handleNodesEvent(event) {
 	const nodeData = JSON.parse(event.data)[simple.localNode];
@@ -373,11 +338,7 @@ function statMsg(msg) {
 // ---- Channel card text. Each card shows: [node - call], description, name, location ----
 
 // Lowercase text with everything except letters and numbers removed
-function norm(s) {
-	let text = String(s || '');
-	text = text.toLowerCase();
-	return text.replace(/[^a-z0-9]/g, '');
-}
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 // Collapse repeated spaces and trim separators from both ends
 function tidy(s) {
 	let text = s.replace(/\s{2,}/g, ' ');
@@ -385,27 +346,12 @@ function tidy(s) {
 	return text.trim();
 }
 // Remove every match of pattern from text. Pattern group 1 is the leading separator, which is kept if it has text
-function dropToken(text, pattern) {
-	return text.replace(pattern, function(match, prefix) {
-		if(prefix && prefix.trim())
-			return prefix;
-		return '';
-	});
-}
+const dropToken = (text, pattern) => text.replace(pattern, (match, prefix) => prefix && prefix.trim() ? prefix : '');
 // Uppercase text with everything except letters and numbers removed
-function upperAlnum(s) {
-	const text = s.replace(/[^a-z0-9]/gi, '');
-	return text.toUpperCase();
-}
+const upperAlnum = s => s.replace(/[^a-z0-9]/gi, '').toUpperCase();
 // Lowercase text with leading and trailing space removed
-function lowerTrim(s) {
-	let text = String(s || '');
-	text = text.trim();
-	return text.toLowerCase();
-}
-function usPair(a, b) {
-	return (a === 'us' && b === 'usa') || (a === 'usa' && b === 'us');
-}
+const lowerTrim = s => String(s || '').trim().toLowerCase();
+const usPair = (a, b) => (a === 'us' && b === 'usa') || (a === 'usa' && b === 'us');
 
 // Banner text for the connected channel
 function channelTitle(node) {
@@ -447,9 +393,7 @@ function channelDescription(channel) {
 		description = description.replace(/[\s,;:-]*U\.?S\.?A?\.?\.?$/i, '');
 	return tidy(description);
 }
-function channelLocation(channel) {
-	return String(channel.loc || '').trim();
-}
+const channelLocation = channel => String(channel.loc || '').trim();
 // True if the name text just repeats the description or location (exact, US/USA, containment or mostly-shared text)
 function channelNameMatchesDescription(name, description) {
 	const a = norm(name), b = norm(description);
@@ -523,14 +467,7 @@ function channelNote(channel) {
 		return channelLocation(channel);
 	return text;
 }
-function channelMeta(channel) {
-	const parts = [];
-	if(channel.node)
-		parts.push(channel.node);
-	if(channel.call)
-		parts.push(channel.call);
-	return parts.join(' - ');
-}
+const channelMeta = channel => [channel.node, channel.call].filter(Boolean).join(' - ');
 function fitChannelMeta(button) {
 	const meta = button.querySelector('.channel-meta');
 	if(!meta || !meta.clientWidth)
@@ -579,9 +516,7 @@ function fitChannelText(label, maxFontSize, minFontSize) {
 		label.style.whiteSpace = '';
 	}
 }
-function fitChannelDescription(button) {
-	fitChannelText(button.querySelector('.channel-description'), 18, 13);
-}
+const fitChannelDescription = button => fitChannelText(button.querySelector('.channel-description'), 18, 13);
 function fitChannelLabel(button) {
 	const note = button.querySelector('.channel-note-name');
 	const location = button.querySelector('.channel-location');
@@ -631,11 +566,7 @@ function unique(items) {
 }
 
 const HTML_ESCAPES = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'};
-function escapeHtml(txt) {
-	return String(txt).replace(/[&<>"']/g, function(c) {
-		return HTML_ESCAPES[c];
-	});
-}
+const escapeHtml = txt => String(txt).replace(/[&<>"']/g, c => HTML_ESCAPES[c]);
 const escapeRegExp = txt => String(txt).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // The Disconnect before Connect setting is remembered per local node in localStorage
