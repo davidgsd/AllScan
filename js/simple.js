@@ -175,12 +175,12 @@ function applyChannelActivity(button, activity) {
 		index.style.backgroundColor = indexColor(activity.txAverage, activity.active, activity.wt);
 		index.style.textDecoration = 'underline';
 	}
-	setBadge(button.querySelector('.channel-keyed'), hasKeytime ? String(activity.ktf) : '—',
+	setBadge(button.querySelector('.channel-keyed'), hasKeytime ? String(activity.ktf) : '-',
 		keyedColor(activity.ktf, activity.keytime, activity.txAverage));
-	setBadge(button.querySelector('.channel-rx'), isNum(activity.rxPct) ? String(activity.rxPct) + '%' : '—',
+	setBadge(button.querySelector('.channel-rx'), isNum(activity.rxPct) ? String(activity.rxPct) + '%' : '-',
 		rxColor(activity.rxPct));
 	setBadge(button.querySelector('.channel-lcnt'),
-		activity.linkCnt === undefined || activity.linkCnt === null ? '—' : String(activity.linkCnt),
+		activity.linkCnt === undefined || activity.linkCnt === null ? '-' : String(activity.linkCnt),
 		linkColor(activity.linkCnt));
 	button.dataset.activity = keyed ? 'keyed' : (activity.active ? (activity.wt ? 'active-wt' : 'active') : 'idle');
 	button.style.backgroundColor = '';

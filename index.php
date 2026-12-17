@@ -420,7 +420,7 @@ function checkUpdate() {
 
 	$vl = (float)trim($vl);
 	$vr = (float)trim($vr);
-	if($vl != $vr) {
+	if($vl < $vr) {
 		$msg[] = "AllScan v$vr is now available, click the Update link for more info.";
 		return true;
 	}
