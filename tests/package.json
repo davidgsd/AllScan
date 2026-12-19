@@ -1,0 +1,7 @@
+{
+  "name": "allscan-tests",
+  "private": true,
+  "description": "Front-end tests for AllScan (dev only, not part of the app)",
+  "scripts": { "test": "node run.js" },
+  "devDependencies": { "playwright": ">=1.45" }
+}

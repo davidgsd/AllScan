@@ -1,0 +1,2 @@
+# Keep the developer tests out of git archive and GitHub zip downloads (the installer uses main.zip)
+tests/ export-ignore
