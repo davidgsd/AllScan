@@ -372,9 +372,9 @@ function checkDiskSpace(&$msg, $dir='/') {
 	if($free) {
 		$free = round($free/1073741824, 2);
 		$total = round($total/1073741824, 2);
-		$p = round(100 * $free / $total, 1);
+		$pct = round(100 * $free / $total, 1);
 		if($dir === '/')
-			$msg[] = "File system space free $p% ($free/$total GB)";
+			$msg[] = "File system space free $pct% ($free/$total GB)";
 		else
 			$msg[] = "$pct% space free ($free / $total GB) in '$dir'";
 	} else {
@@ -416,6 +416,8 @@ function checkLargeFiles(&$msg, $dir) {
 }
 
 function strposa(string $haystack, array $needles, int $offset=0) {
+    if($offset < 0)
+        $offset = 0;
 	foreach($needles as $needle) {
 		if(strpos($haystack, $needle, $offset) !== false)
 			return true;

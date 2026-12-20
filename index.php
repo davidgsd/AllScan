@@ -27,6 +27,7 @@ if(!readOk())
 $msg[] = "User: $user->name, IP: $user->ip_addr";
 checkDiskSpace($msg);
 $onLoad = '';
+$favsFile = '';
 // Favorites table sort parms (fs, fso) are applied by JS. A form POST response has none in its URL, so pass them on
 $sortParms = htmlspecialchars(http_build_query(array_intersect_key(getRequestParms(), ['fs' => 1, 'fso' => 1])));
 
@@ -51,7 +52,6 @@ if(getAmiCfg($msg)) {
 	}
 
 	// Determine favorites file location(s)
-	$favsFile = '';
 	$favsFiles = findFavsFiles($favsFile);
 	if(!empty($favsFiles)) {
 		$defaultFavsFile = $favsFile;
@@ -65,9 +65,9 @@ if(getAmiCfg($msg)) {
 	}
 }
 
-pageInit($onLoad, true, checkUpdate());
+pageInit($onLoad, true, checkAppUpdate());
 
-if(!isset($node) || $astdb === false)
+if(!isset($node) || !isset($astdb) || $astdb === false)
 	asExit(implode(BR, $msg));
 
 if(!$gCfg[call] && adminUser()) {
@@ -162,7 +162,7 @@ function processForm($parms, &$msg) {
 				$msg[] = "Invalid node#.";
 				break;
 			}
-			if(!array_key_exists($node, $astdb) && ($nodeNum >= 2000 && $nodeNum < 3000000)) {
+			if(!array_key_exists($node, $astdb) && ($node >= 2000 && $node < 3000000)) {
 				$msg[] = "Node $node not found in ASL DB. Check Node Number and that your astdb file is up-to-date.";
 				break;
 			}
@@ -367,7 +367,7 @@ function processForm($parms, &$msg) {
 	}
 }
 
-function checkUpdate() {
+function checkAppUpdate() {
 	global $msg, $gCfg;
 	if(!$gCfg[updatecheck] || !adminUser())
 		return false;
@@ -403,7 +403,6 @@ function checkUpdate() {
 		$msg[] = "Error parsing $url";
 		return false;
 	}
-
 	$vl = (float)trim($vl);
 	$vr = (float)trim($vr);
 	if($vl < $vr) {

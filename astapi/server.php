@@ -85,7 +85,10 @@ $saved = [];
 $nodeTime = [];
 //$n = 0;
 while(!empty($fp[$node])) {
-	$connectedNodes = getNode($fp[$node], $node);
+    if(!($connectedNodes = getNode($fp[$node], $node))) {
+        usleep(1000000);
+        continue;
+    };
 	$sortedConnectedNodes = sortNodes($connectedNodes);
 	$info = getAstInfo($fp[$node], $node);
 	// Build array of time values
@@ -209,6 +212,7 @@ function getNode($fp, $node) {
 		// On ASL3 if Asterisk restarts above error repeats indefinitely. Let client JS reinit connection.
 		if(++$errCnt > 9)
 			exit();
+        return null;
 	}
 	// format of Conn lines: Node# isKeyed lastKeySecAgo lastUnkeySecAgo
 	$actionID = 'sawstat' . $actionRand;
@@ -219,6 +223,7 @@ function getNode($fp, $node) {
 		// On ASL3 if Asterisk restarts above error repeats indefinitely. Let client JS reinit connection.
 		if(++$errCnt > 9)
 			exit();
+			return null;
 	}
 	// Returns an array of currently connected nodes
 	$current = parseNode($fp, $rptStatus, $sawStatus);
@@ -277,6 +282,7 @@ function parseNode($fp, $rptStatus, $sawStatus) {
 	$conns = []; // Directly connected nodes
 	$lnodes = []; // All connected nodes
 	$modes = [];
+	$rxKeyed = $txKeyed = $numLinks = $numALinks = 0;
 	// Parse 'rptStat Conn:' lines
 	foreach($rptStatus as $line) {
 		if(preg_match('/Conn: (.*)/', $line, $matches)) {
@@ -288,6 +294,7 @@ function parseNode($fp, $rptStatus, $sawStatus) {
 				$conns[] = $arr;
 			}
 		}
+        $rxKeyed = $txKeyed = $numLinks = $numALinks = 0;
 		if(preg_match('/Var: RPT_RXKEYED=(.)/', $line, $matches)) {
 			$rxKeyed = $matches[1];
 		}

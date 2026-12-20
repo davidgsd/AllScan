@@ -1,6 +1,7 @@
 #!/usr/bin/php
 <?php
 $AllScanInstallerUpdaterVersion = "1.31";
+$asurl = 'https://github.com/davidgsd/AllScan';
 define('NL', "\n");
 // Execute this script by running "sudo ./AllScanInstallUpdate.php" from any directory.
 // We'll then check if AllScan is installed, install it if not, or check the version
@@ -312,7 +313,7 @@ exit();
 // ---------------------------------------------------
 
 function checkUpdate(&$ver) {
-	global $asdir;
+	global $asdir, $asurl;
 	$fname = "include/common.php";
 	$vpat = '/^\$AllScanVersion = "v([0-9\.]{3,4})"/';
 	if(!file_exists("$asdir/$fname"))
@@ -349,12 +350,11 @@ function checkUpdate(&$ver) {
 }
 
 function checkInstallerVersion() {
-	global $AllScanInstallerUpdaterVersion;
+	global $AllScanInstallerUpdaterVersion, $asurl;
 	msg("AllScan Installer/Updater Version: $AllScanInstallerUpdaterVersion");
 	$fname = basename(__FILE__);
 	msg("Checking github version...");
 	$url = "https://raw.githubusercontent.com/davidgsd/AllScan/main/$fname";
-	$asurl = 'https://github.com/davidgsd/AllScan';
 	$file = file($url);
 	if(empty($file))
 		errExit("Retrieve $fname from github failed. Try executing \"wget '$url'\" and check error messages. Also confirm that your node supports https and that its system time/RTC is set correctly.");

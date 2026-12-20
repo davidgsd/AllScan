@@ -64,7 +64,7 @@ Now open a browser and go to your node's mDNS or IP address followed by /allscan
 
 If you did a new install AllScan will prompt you to create an admin account. Be sure to do this right away. You can then configure the permission settings for AllScan. These default to Read-Only for public (not logged-in) users. This setting can be changed on the "Cfgs" page.
 
-If you did an update, **force a browser reload by pressing CTRL-[F5] or clearing your browser cache, or in mobile browsers do a long-press of the reload button**, so your browser will load any updated JavaScript and CSS files.
+If you did an update, force a browser reload by pressing CTRL-[F5] or clearing your browser cache, or in mobile browsers do a long-press of the reload button, so your browser will load any updated JavaScript and CSS files.
 
 NOTES:
 1. You may need to uncomment/add the following lines in /etc/php/php.ini (make sure they do not have a ';' in front)<br>
@@ -134,25 +134,13 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 Favorites table sorting is now done purely in JavaScript, and if sorted on a live stats column (Keyed, Rx%, LCnt) will automatically re-sort when ASL Stats updates change a value in that column. Update Keyed column to also use other ASL Stats activity indications for nodes that do not report a reliable stats keytime: If keyed=1, keytime is set to the stats timestamp, and if the node's Tx activity is > 0 but keytime is missing or > 10 minutes keytime is estimated from the Tx activity rolling average.
 
 **v1.14 2026-12-16**<br>
-CSS optimizations.
-
-**v1.13 2026-12-16**<br>
-Additional refactoring and optimization of JavaScript code with help from Claude. The TouchGUI ASL stats polling should now be faster and more reliable eg. in cases of network connectivity drops, invalid responses, etc.
-
-**v1.12 2026-12-16**<br>
-Keyed column sort optimization.
-
-**v1.11 2026-12-15**<br>
-TouchGUI CSS optimizations.
+Additional refactoring and optimization of JavaScript & CSS with help from Claude. The TouchGUI ASL stats polling should now be faster and more reliable eg. in cases of network connectivity drops, invalid responses, etc. Keyed column sort optimization. TouchGUI CSS optimizations.
 
 **v1.1 2026-12-14**<br>
 Add 'Keyed' cell to TouchGUI buttons. JavaScript optimizations.
 
 **v1.09 2026-12-13**<br>
-First step of refactoring and optimization of JavaScript code with help from Claude. This should not affect any app functionality but the JS files are now ~15% smaller in total size.
-
-**v1.08 2026-12-13**<br>
-Add 'Keyed' column to the Favorites Table. This shows the ASL Stats keytime value, which is how long ago the node's receiver was last keyed.
+First step of refactoring and optimization of JavaScript code with help from Claude. This should not affect any app functionality but the JS files are now ~15% smaller in total size. Add 'Keyed' column to the Favorites Table. This shows the ASL Stats keytime value, which is how long ago the node's receiver was last keyed.
 
 **v1.07 2026-12-11**<br>
 Refactored CSS files with help from Claude. This should not affect any app functionality, and no update is needed, but the CSS files are now 22% smaller in total size.

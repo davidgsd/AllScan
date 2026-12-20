@@ -163,8 +163,8 @@ function statMsg(msg) {
 	lastStatMsg = msg;
 }
 const scanMsg = msg => scanmsg.innerHTML = msg;
-
 const handleErrMsgEvent = event => statMsg('ERROR: ' + JSON.parse(event.data).status);
+
 function handleConnectionEvent(event) {
 	const data = JSON.parse(event.data);
 	statMsg(data.status);
