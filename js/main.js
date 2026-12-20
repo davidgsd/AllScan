@@ -10,7 +10,7 @@ const txTracker = new TxTracker();
 // DOM elements
 let hb, rnode, conncnt, ftbl, statmsg, scanmsg, cputemp;
 
-function asInit(url) {
+function asInit(url, sortParms) {
 	if(typeof(EventSource) === 'undefined') {
 		alert("ERROR: Your browser does not support Server-Sent Events.");
 		return;
@@ -30,6 +30,8 @@ function asInit(url) {
 	// Handle offline/online events
 	window.addEventListener('online', handleOnlineEvent);
 	window.addEventListener('offline', handleOfflineEvent);
+	// Apply any sort specified in the URL parms to the Favorites table
+	initFavSort(sortParms);
 	// Init ASL stats & API functions
 	statsPoller = new StatsPoller({
 		url: statsDir + 'stats.php',
@@ -91,13 +93,15 @@ function getFavNodes() {
 	if(!ftbl)
 		return [];
 	// Parse favorites table for node numbers
-	const nodes = [];
+	const favs = [];
 	for(let r = 1; r < ftbl.rows.length; r++) {
 		const node = ftbl.rows[r].cells[1].innerHTML;
 		if(isStatsNode(node)) // Skip EchoLink / invalid node#s
-			nodes.push(node);
+			favs.push({num: favCellValue(ftbl.rows[r], 0), node: node});
 	}
-	return nodes;
+	// Scan in Favorite # order, regardless of how the table is currently sorted
+	favs.sort((a, b) => a.num - b.num);
+	return favs.map(fav => fav.node);
 }
 function updateFavStats(s, status) {
 	const time = unixtime();
@@ -105,12 +109,16 @@ function updateFavStats(s, status) {
 	if(!ftbl)
 		return;
 	const n = ftbl.rows.length - 1;
+	let resort = false;
 	for(let r = 1; r <= n; r++) {
 		//for(var c=0, m=ftbl.rows[r].cells.length; c < m; c++) {
 		const cells = ftbl.rows[r].cells;
 		const node = cells[1].innerHTML;
 		if(node != s.node)
 			continue;
+		// Note the sorted column's value, to re-sort if the stats below change it
+		const sortCell = cells[favSortCol];
+		const sortText = sortCell.textContent;
 		// Calculate rolling avg Tx activity indication
 		const tx = txTracker.update(node, s, time);
 		const txAvg = tx.avg;
@@ -124,15 +132,20 @@ function updateFavStats(s, status) {
 		scanMsg(c0.innerHTML + ': ' + status + txInfo);
 		//statMsg(c0.innerHTML + ': ' + resp.data.status + s2);
 		// Highlight # column red, {6-100%} -> 15%-30% lum
-		const keytime = (s.ktf !== '-') ? s.keytime : undefined;
+		const kt = adjustKeytime(s, tx);
+		const keytime = (kt.ktf !== '-') ? kt.keytime : undefined;
 		c0.style.backgroundColor = indexColor(txAvg, s.active == 1, s.wt == 1, keytime);
 		// Highlight Keyed column red, {3-50+%} -> 5%-30% lum
-		setStatCell(cells[5], s.ktf, keyedColor(s.ktf, s.keytime, txAvg));
+		setStatCell(cells[5], kt.ktf, keyedColor(kt.ktf, kt.keytime, txAvg));
 		// Highlight Rx% column green, {3-50+%} -> 10%-30% lum
 		setStatCell(cells[6], s.busyPct, rxColor(s.busyPct));
 		// Highlight LCnt column blue, {3-33+} -> 15%-30% lum
 		setStatCell(cells[7], s.linkCnt, linkColor(s.linkCnt));
+		if(favSortCol >= FAV_STATS_COL && sortCell.textContent !== sortText)
+			resort = true;
 	}
+	if(resort)
+		applyFavSort();
 }
 function setStatCell(cell, val, color) {
 	cell.innerHTML = val;
@@ -378,44 +391,129 @@ if(document.readyState === 'loading')
 else
 	initAutodiscPreference();
 
-let favStatsSortCol = -1, favStatsSortAsc = true;
-function sortFavStats(col) {
-	const table = $('favs');
-	if(!table || !table.tBodies.length || table.tBodies[0].rows.length < 2 || col < 5 || col > 7)
-		return;
-	if(favStatsSortCol === col)
-		favStatsSortAsc = !favStatsSortAsc;
-	else {
-		favStatsSortCol = col;
-		favStatsSortAsc = (col == 5);
+// Favorites table sorting. PHP outputs the table in default (#) order. All sorting is done here: the fs (column key)
+// and fso (a|d) URL parms are applied on page load, header clicks call sortFavStats(), and the table re-sorts
+// itself when live stats change a cell in the sorted column
+const FAV_SORT_KEYS = ['num', 'node', 'name', 'desc', 'loc', 'keyed', 'rx', 'lcnt'];
+const FAV_STATS_COL = 5; // First live stats column (Keyed, Rx%, LCnt)
+let favSortCol = 0, favSortAsc = true;
+
+// Keyed sorts ascending (most recently keyed first), Rx% and LCnt descending (highest first)
+const favDefaultAsc = col => col !== 6 && col !== 7;
+// postParms: the sort parms (fs=...&fso=...) of a form POST, which PHP passes on since the URL of a POST response has none
+function initFavSort(postParms) {
+	const inUrl = new URLSearchParams(location.search).has('fs');
+	const parms = new URLSearchParams(inUrl ? location.search : postParms);
+	const col = FAV_SORT_KEYS.indexOf(parms.get('fs'));
+	if(col >= 0) {
+		favSortCol = col;
+		favSortAsc = favDefaultAsc(col);
+		const order = parms.get('fso');
+		if(order === 'a')
+			favSortAsc = true;
+		else if(order === 'd')
+			favSortAsc = false;
 	}
+	applyFavSort();
+	if(col >= 0)
+		setFavSortUrl();
+}
+function sortFavStats(col) {
+	if(col < 0 || col >= FAV_SORT_KEYS.length)
+		return;
+	if(favSortCol === col)
+		favSortAsc = !favSortAsc;
+	else {
+		favSortCol = col;
+		favSortAsc = favDefaultAsc(col);
+	}
+	applyFavSort();
+	setFavSortUrl();
+}
+// Keep the sort in the URL so it survives a page reload. The default sort needs no parms
+function setFavSortUrl() {
+	const url = new URL(location.href);
+	if(favSortCol === 0 && favSortAsc) {
+		url.searchParams.delete('fs');
+		url.searchParams.delete('fso');
+	} else {
+		url.searchParams.set('fs', FAV_SORT_KEYS[favSortCol]);
+		url.searchParams.set('fso', favSortAsc ? 'a' : 'd');
+	}
+	history.replaceState(null, '', url);
+	setFormSortParms(url);
+}
+// Make form submits carry the sort parms, as hidden inputs that are removed again for the default sort
+function setFormSortParms(url) {
+	for(let f = 0; f < document.forms.length; f++) {
+		setFormSortParm(document.forms[f], 'fs', url.searchParams.get('fs'));
+		setFormSortParm(document.forms[f], 'fso', url.searchParams.get('fso'));
+	}
+}
+function setFormSortParm(form, name, val) {
+	let input = form.querySelector('input[data-favsort="' + name + '"]');
+	if(val === null) {
+		if(input)
+			input.remove();
+		return;
+	}
+	if(!input) {
+		input = document.createElement('input');
+		input.type = 'hidden';
+		input.name = name;
+		input.dataset.favsort = name;
+		form.appendChild(input);
+	}
+	input.value = val;
+}
+// Returns a number (# and stats columns), a lowercase string (text columns), or undefined if the cell has no value yet
+function favCellValue(row, col) {
+	const cell = row.cells[col];
+	let text = cell ? cell.textContent.trim() : '';
+	if(col === 0 || col >= FAV_STATS_COL) {
+		if(col === 5)
+			text = toSeconds(text);
+		const value = parseFloat(text);
+		return isNaN(value) ? undefined : value;
+	}
+	// '-' is the placeholder for an empty Desc/Location
+	return (text === '-') ? '' : text.toLowerCase();
+}
+// Rows with no value always go last. Ties keep the # order
+function compareFavRows(a, b) {
+	const missA = (a.value === undefined);
+	const missB = (b.value === undefined);
+	if(missA !== missB)
+		return missA ? 1 : -1;
+	if(!missA && a.value !== b.value) {
+		const cmp = (a.value < b.value) ? -1 : 1;
+		return favSortAsc ? cmp : -cmp;
+	}
+	return a.num - b.num;
+}
+function applyFavSort() {
+	const table = $('favs');
+	if(!table || !table.tBodies.length)
+		return;
 	const tbody = table.tBodies[0];
 	const rows = Array.from(tbody.rows);
-	var sortedRows = rows.map(function(row, index) {
-		var text = row.cells[col] ? row.cells[col].textContent.trim() : '';
-		if(col == 5)
-			text = toSeconds(text);
-		var value = parseFloat(text);
-		return {row:row, index:index, value:value, missing:isNaN(value)};
-	});
-	sortedRows.sort(function(a, b) {
-		if(a.missing && b.missing) return a.index - b.index;
-		if(a.missing) return 1;
-		if(b.missing) return -1;
-		if(a.value === b.value) return a.index - b.index;
-		return favStatsSortAsc ? a.value - b.value : b.value - a.value;
-	});
-	sortedRows.forEach(function(item) { tbody.appendChild(item.row); });
-	var arrow = favStatsSortAsc ? '▲' : '▼';
-	var rxtSort = $('rxtSort');
-	var rxSort = document.getElementById('rxSort');
-	var lcntSort = document.getElementById('lcntSort');
-	if(rxtSort)
-		rxtSort.textContent = (col == 5) ? arrow : '';
-	if(rxSort)
-		rxSort.textContent = (col == 6) ? arrow : '';
-	if(lcntSort)
-		lcntSort.textContent = (col == 7) ? arrow : '';
+	const items = rows.map(row => ({row: row, value: favCellValue(row, favSortCol), num: favCellValue(row, 0)}));
+	items.sort(compareFavRows);
+	// Only touch the DOM if the order changed, so a live stats update doesn't disturb clicks on the table
+	if(items.some((item, i) => item.row !== rows[i]))
+		items.forEach(item => tbody.appendChild(item.row));
+	showFavSortArrow(table);
+}
+function showFavSortArrow(table) {
+	if(!table.tHead)
+		return;
+	const symbol = favSortAsc ? '▲' : '▼';
+	const hdrCells = table.tHead.rows[0].cells;
+	for(let c = 0; c < hdrCells.length; c++) {
+		const arrow = hdrCells[c].querySelector('.arrow');
+		if(arrow)
+			arrow.textContent = (c === favSortCol) ? symbol : '';
+	}
 }
 
 const TIME_UNITS = {s:1, m:60, h:3600, d:86400, w:604800, y:365*86400};

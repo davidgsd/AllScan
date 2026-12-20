@@ -186,6 +186,45 @@ class TxTracker {
 	}
 }
 
+// Same format as secsToTimeUnits() in include/common.php: '-' if no value, else the secs in the largest whole unit
+const KEYTIME_UNITS = [{u: 'y', secs: 31536000}, {u: 'w', secs: 604800}, {u: 'd', secs: 86400}, {u: 'h', secs: 3600}, {u: 'm', secs: 60}];
+function secsToTimeUnits(secs) {
+	if(!isNum(secs) || secs === '' || secs === false)
+		return '-';
+	secs = Number(secs);
+	if(secs === 0)
+		return '0';
+	for(let i = 0; i < KEYTIME_UNITS.length; i++) {
+		const unit = KEYTIME_UNITS[i];
+		if(secs >= unit.secs)
+			return Math.round(secs / unit.secs) + unit.u;
+	}
+	return secs + 's';
+}
+
+// The ASL stats keytime (time since the node last keyed) is not reliably reported, and some nodes never show
+// keyed=1 even when active. Fill it in from the other activity indications: if keyed=1 the node is keyed now, so
+// keytime is the age of the stats report (timeAgo). Else if the Tx avg is > 0 and keytime is missing, 0 (nodes that
+// don't report it can show 0, false or null) or over KEYTIME_MAX, use timeAgo if the total Tx time increased in the last request (tx.ttd), or else estimate it from the
+// Tx avg: 60s (avg 100) up to KEYTIME_MAX (avg 1). tx is the result of TxTracker.update().
+// Returns the keytime in secs and its formatted version.
+const KEYTIME_MAX = 600;
+function adjustKeytime(s, tx) {
+	let keytime = s.keytime;
+	// A keytime of 0 (even as the string "0"), false, '' or null means the node doesn't report it
+	if(!(Number(keytime) > 0))
+		keytime = null;
+	if(isNum(s.timeAgo)) {
+		const timeAgo = Number(s.timeAgo);
+		const invalid = (keytime === null) || Number(keytime) > KEYTIME_MAX;
+		if(s.keyed == 1)
+			keytime = timeAgo;
+		else if(tx.avg > 0 && invalid)
+			keytime = (tx.ttd > 0) ? timeAgo : Math.round(Math.max(60, KEYTIME_MAX / Math.sqrt(tx.avg)));
+	}
+	return {keytime: keytime, ktf: secsToTimeUnits(keytime)};
+}
+
 // Background colors for the stats elements. These return a CSS color, or null if the element
 // should have none. indexColor() returns 'transparent' instead
 const hsl = (h, s, l) => 'hsl(' + h + ',' + s + '%,' + l + '%)';

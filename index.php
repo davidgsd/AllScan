@@ -27,6 +27,8 @@ if(!readOk())
 $msg[] = "User: $user->name, IP: $user->ip_addr";
 checkDiskSpace($msg);
 $onLoad = '';
+// Favorites table sort parms (fs, fso) are applied by JS. A form POST response has none in its URL, so pass them on
+$sortParms = htmlspecialchars(http_build_query(array_intersect_key(getRequestParms(), ['fs' => 1, 'fso' => 1])));
 
 // Load node and host definitions
 if(getAmiCfg($msg)) {
@@ -34,7 +36,7 @@ if(getAmiCfg($msg)) {
 	// Load ASL DB
 	$astdb = readAstDb($msg);
 	if($astdb !== false)
-		$onLoad = " onLoad=\"asInit('server.php?nodes=$node')\"";
+		$onLoad = " onLoad=\"asInit('server.php?nodes=$node', '$sortParms')\"";
 
 	// Handle form submits
 	$parms = getRequestParms();
@@ -52,8 +54,12 @@ if(getAmiCfg($msg)) {
 	$favsFile = '';
 	$favsFiles = findFavsFiles($favsFile);
 	if(!empty($favsFiles)) {
+		$defaultFavsFile = $favsFile;
 		if(isset($parms['favsfile']) && in_array($parms['favsfile'], $favsFiles))
 			$favsFile = $parms['favsfile'];
+		// The node form always posts the active favsfile. Don't carry it on to eg. the TouchGUI link if it's the default
+		if($favsFile === $defaultFavsFile)
+			unset($parms['favsfile']);
 	} else {
 		unset($favsFile);
 	}
@@ -83,14 +89,6 @@ $favsData = getFavsData($favsFile ?? '', $node, $astdb, $msg);
 $favs = $favsData['favs'];
 $favcmds = $favsData['favcmds'];
 $favList = $favsData['favList'];
-// Sort favList by specified column if fs parm is set
-$colKey = ['num', 'node', 'name', 'desc', 'loc'];
-$sortCol = isset($_GET['fs']) && in_array($_GET['fs'], $colKey) ? $_GET['fs'] : 'num';
-if($sortCol && !empty($favList) && count($favList) > 1) {
-	$col = array_search($sortCol, $colKey);
-	$sortAsc = !(isset($_GET['fso']) && $_GET['fso'] === 'd');
-	$favList = sortArray($favList, $col, !$sortAsc);
-}
 // Output Favorites table
 if(empty($favList)) {
 	if($favsData['error'])
@@ -101,25 +99,13 @@ if(empty($favList)) {
 	else
 		p('No Favorites have yet been added');
 } else {
-	$hdrCols = ['#', 'Node', 'Name', 'Desc', 'Location',
-		'<small><a href="#" onclick="sortFavStats(5); return false;">Keyed<span id="rxtSort"></span></a></small>',
-		'<small><a href="#" onclick="sortFavStats(6); return false;">Rx%<span id="rxSort"></span></a></small>',
-		'<small><a href="#" onclick="sortFavStats(7); return false;">LCnt<span id="lcntSort"></span></a></small>'];
-	if(count($favList) > 1) {
-		foreach($hdrCols as $key => &$col) {
-			if($key > 4)
-				break;
-			$ck = $colKey[$key];
-			if($sortCol === $ck) {
-				// Link to sort in opposite order
-				$col = getSortLink($parms, $ck, !$sortAsc, $col, 'fs', 'fso');
-				// Show an arrow indicating current sort col and direction
-				$col .= upDownArrow($sortAsc);
-			} else {
-				// Link to sort in ASC order (or DESC order for time cols)
-				$col = getSortLink($parms, $ck, true, $col, 'fs', 'fso');
-			}
-		}
+	// Header links call sortFavStats() in main.js, which also applies any fs/fso sort parms on page load
+	$hdrLabels = ['#', 'Node', 'Name', 'Desc', 'Location', '<small>Keyed</small>', '<small>Rx%</small>', '<small>LCnt</small>'];
+	$hdrCols = [];
+	foreach($hdrLabels as $key => $label) {
+		if(count($favList) > 1)
+			$label = "<a href=\"#\" onclick=\"sortFavStats($key); return false;\">$label<span class=\"arrow\"></span></a>";
+		$hdrCols[] = $label;
 	}
 	$out = $html->tableOpen($hdrCols, null, 'favs', null, 'favs');
 	foreach($favList as $f) {
@@ -435,21 +421,4 @@ function showCustomCmdButtons() {
 		$cmd = $m[1];
 		echo $html->linkButton($b, null, 'small', null, "setNodeBox('$cmd');dtmfCmd();");
 	}
-}
-
-function sortArray($list, $col, $desc) {
-	$colVals = [];
-	foreach($list as $val)
-		$colVals[] = $val[$col];
-	// Sort column, retain keys
-	$opt = $col ? (SORT_STRING | SORT_FLAG_CASE) : SORT_REGULAR;
-	if($desc)
-		arsort($colVals, $opt);
-	else
-		asort($colVals, $opt);
-	// Reorder input array
-	$out = [];
-	foreach(array_keys($colVals) as $k)
-		$out[] = $list[$k];
-	return $out;
 }

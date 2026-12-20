@@ -1,7 +1,7 @@
 <?php
 // AllScan main includes & common functions
 // Author: David Gleason - AllScan.info
-$AllScanVersion = "v1.14";
+$AllScanVersion = "v1.15";
 require_once('Html.php');
 require_once('logUtils.php');
 require_once('timeUtils.php');

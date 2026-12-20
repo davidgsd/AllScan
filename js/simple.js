@@ -148,8 +148,9 @@ function updateChannelActivity(stats) {
 	const channel = simple.channelByNode[node];
 	if(!channel)
 		return;
+	const kt = adjustKeytime(stats, tx);
 	channel.activity = {active: stats.active == 1, wt: stats.wt == 1, txAverage: tx.avg,
-		rxPct: stats.busyPct, linkCnt: stats.linkCnt, ktf: stats.ktf, keytime: stats.keytime};
+		rxPct: stats.busyPct, linkCnt: stats.linkCnt, ktf: kt.ktf, keytime: kt.keytime};
 	const button = el.channelsGrid.querySelector('[data-node="' + node + '"]');
 	if(button)
 		applyChannelActivity(button, channel.activity);

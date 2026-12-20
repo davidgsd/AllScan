@@ -31,10 +31,14 @@ function favoritesTable() {
 	return `
 <table class="favs" id="favs">
 <thead><tr>
-	<th>#</th><th>Node</th><th>Name</th><th>Description</th><th>Location</th>
-	<th><a href="#" onclick="sortFavStats(5); return false;">Keyed<span id="rxtSort"></span></a></th>
-	<th><a href="#" onclick="sortFavStats(6); return false;">Rx%<span id="rxSort"></span></a></th>
-	<th><a href="#" onclick="sortFavStats(7); return false;">LCnt<span id="lcntSort"></span></a></th>
+	<th><a href="#" onclick="sortFavStats(0); return false;">#<span class="arrow"></span></a></th>
+	<th><a href="#" onclick="sortFavStats(1); return false;">Node<span class="arrow"></span></a></th>
+	<th><a href="#" onclick="sortFavStats(2); return false;">Name<span class="arrow"></span></a></th>
+	<th><a href="#" onclick="sortFavStats(3); return false;">Desc<span class="arrow"></span></a></th>
+	<th><a href="#" onclick="sortFavStats(4); return false;">Location<span class="arrow"></span></a></th>
+	<th><a href="#" onclick="sortFavStats(5); return false;"><small>Keyed</small><span class="arrow"></span></a></th>
+	<th><a href="#" onclick="sortFavStats(6); return false;"><small>Rx%</small><span class="arrow"></span></a></th>
+	<th><a href="#" onclick="sortFavStats(7); return false;"><small>LCnt</small><span class="arrow"></span></a></th>
 </tr></thead>
 <tbody>${rows}
 </tbody>

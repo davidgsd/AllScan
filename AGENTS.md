@@ -56,7 +56,7 @@ Repo: https://github.com/davidgsd/AllScan (public, default branch `main`)
   - `css/simple.css` — Touch GUI styles
 
 ## Where to change what
-- **New stat/column in the Favorites table** (eg. the "Keyed" column): `stats/stats.php` (stat value in `parseStats`), `include/favsUtils.php` (row cells), `index.php` (header cells + sort link), `js/main.js` (`updateFavStats`, `sortFavStats`), and for the Touch GUI `js/simple.js` (card markup, `applyChannelActivity`) + `css/simple.css`
+- **New stat/column in the Favorites table** (eg. the "Keyed" column): `stats/stats.php` (stat value in `parseStats`), `include/favsUtils.php` (row cells), `index.php` (header cells, add a `FAV_SORT_KEYS` entry in `js/main.js`), `js/main.js` (`updateFavStats`, `favCellValue`, `sortFavStats`), and for the Touch GUI `js/simple.js` (card markup, `applyChannelActivity`) + `css/simple.css`
 - **Colors / rolling Tx average / stats request timing:** `js/common.js` (`indexColor`, `keyedColor`, `rxColor`, `linkColor`, `TxTracker`, `StatsPoller`, `calcReqIntvl`). Both Views use these, so keep them consistent
 - **Connect/disconnect/DTMF/restart actions:** `astapi/connect.php`, `astapi/cmd.php` + `connectNode()`, `disconnectNode()`, `dtmfCmd()`, `astrestart()` in `js/main.js`
 - **Favorites add/edit/delete:** `index.php` (`processForm`), `include/favsUtils.php`, editor dialog in `js/main.js`
@@ -67,7 +67,7 @@ Repo: https://github.com/davidgsd/AllScan (public, default branch `main`)
 - Scripts are plain `<script>` tags with no modules. `pageInit()` in `include/common.php` loads `common.js` then `main.js` on **every** page that uses it (dashboard, cfg, user pages), so `main.js` top-level code must tolerate pages that lack its elements. `simple/index.php` loads `common.js` then `simple.js`
 - All JS is plain globals. Top-level `const`/`let`/`class` names must be unique across `common.js`, `main.js` and `simple.js` or the page fails to load
 - Functions PHP calls from inline handlers (don't rename; the JS `asInit()` in `main.js` is unrelated to the PHP `asInit()` init function in `common.php`): `asInit`, `connectNode`, `disconnectNode`, `dtmfCmd`, `setNodeBox`, `selectFavorite`, `sortFavStats`, `openFavoriteEditor`, `submitFavoriteEdit`, `closeFavoriteEditor`, `favoriteEditorBackdrop`, `openScheduleDialog`, `closeScheduleDialog`, `scheduleBackdrop`, `addSchedule`, `astrestart`, `confirmFavAction`, and `simpleInit` (Touch GUI `onload`)
-- DOM ids and `data-` attributes that JS reads are set in `index.php`, `include/viewUtils.php`, `simple/index.php`. Find them with `grep -n "\$('" js/main.js`. Favorites table (`#favs`) column order: #, Node, Name, Description, Location, Keyed, Rx%, LCnt (JS uses cell indexes)
+- DOM ids and `data-` attributes that JS reads are set in `index.php`, `include/viewUtils.php`, `simple/index.php`. Find them with `grep -n "\$('" js/main.js`. Favorites table (`#favs`) column order: #, Node, Name, Description, Location, Keyed, Rx%, LCnt (JS uses cell indexes). PHP outputs the table in # order and does no sorting: `js/main.js` sorts it (`fs`/`fso` URL parms on load, header clicks, and re-sort on live stats changes)
 - Touch GUI gets its settings from `window.simpleConfig` in `simple/index.php` (`baseUrl`, `loginUrl`, `localNode`, `canModify`, `autodiscDefault`, `channels`, `startupMessages`)
 
 ## Data interfaces
