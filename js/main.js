@@ -119,24 +119,23 @@ function updateFavStats(s, status) {
 		// Note the sorted column's value, to re-sort if the stats below change it
 		const sortCell = cells[favSortCol];
 		const sortText = sortCell.textContent;
-		// Calculate rolling avg Tx activity indication
+		// Update the time the node was last keyed
 		const tx = txTracker.update(node, s, time);
-		const txAvg = tx.avg;
 		// Highlight Fav#
 		if(c0)
 			c0.style.textDecoration = 'none';
 		c0 = cells[0];
 		c0.style.textDecoration = 'underline';
 		// Show stats
-		const txInfo = (s.keyed != 1 && txAvg) ? (' Tx%=' + txAvg + ' ' + tx.txd + '/' + tx.ttd) : '';
+		const txInfo = (s.keyed != 1 && (tx.txd || tx.ttd)) ? (' Tx ' + tx.txd + '/' + tx.ttd) : '';
 		scanMsg(c0.innerHTML + ': ' + status + txInfo);
 		//statMsg(c0.innerHTML + ': ' + resp.data.status + s2);
 		// Highlight # column red, {6-100%} -> 15%-30% lum
-		const kt = adjustKeytime(s, tx);
-		const keytime = (kt.ktf !== '-') ? kt.keytime : undefined;
-		c0.style.backgroundColor = indexColor(txAvg, s.active == 1, s.wt == 1, keytime);
+		const parrot = isParrot(cells[2].textContent, cells[3].textContent, cells[4].textContent);
+		const kt = parrot ? {keytime: null, ktf: '-'} : adjustKeytime(s, tx);
+		c0.style.backgroundColor = indexColor(kt.ktf, kt.keytime, s.active == 1, s.wt == 1);
 		// Highlight Keyed column red, {3-50+%} -> 5%-30% lum
-		setStatCell(cells[5], kt.ktf, keyedColor(kt.ktf, kt.keytime, txAvg));
+		setStatCell(cells[5], kt.ktf, keyedColor(kt.ktf, kt.keytime));
 		// Highlight Rx% column green, {3-50+%} -> 10%-30% lum
 		setStatCell(cells[6], s.busyPct, rxColor(s.busyPct));
 		// Highlight LCnt column blue, {3-33+} -> 15%-30% lum

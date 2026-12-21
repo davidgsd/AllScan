@@ -149,40 +149,51 @@ class StatsPoller {
 	}
 }
 
-// Rolling avg Tx activity indication for each node, from successive ASL stats samples
+const KEYED_GAP_MAX = 600; // Secs between samples beyond which activity seen can't be dated as recent
+const KEYED_STALE_SECS = 60; // A keyed=1 report older than this: assume the node is still keyed
+const KEYED_RECENT = 600; // Keyed and # column colors are shown if keyed within this many secs
+
+// Tracks the time (unix secs) each node was last keyed, from successive ASL stats samples. The time is the latest of:
+// the stats keytime (if the node reports a valid one), the stats timestamp if keyed=1 (or now if that is over
+// KEYED_STALE_SECS old, as the node is probably still keyed), and the time that a change in total keyups or Tx time
+// was seen. If more than KEYED_GAP_MAX has passed since the node's previous sample (eg. the PC was asleep) a
+// change in those totals could have happened at any time in the gap, so it's dated at the previous sample.
 class TxTracker {
 	constructor() {
-		this.cnt = {}; // Last Tx Cnt (keyups)
-		this.tim = {}; // Time of last sample
-		this.tt = {};  // Last total Tx time
-		this.avg = {}; // Rolling avg Tx activity, 0-100
+		this.cnt = {};  // Last Tx Cnt (keyups)
+		this.tt = {};   // Last total Tx time
+		this.tim = {};  // Time of last sample
+		this.last = {}; // Time the node was last keyed
 	}
-	// Calculate rolling avg Tx activity indication. Returns Tx count and time deltas since the last
-	// sample, and the new average.
+	// Returns Tx count and time deltas since the last sample, the time the node was last keyed (null if
+	// unknown), and its age in secs as of this sample (null if unknown)
 	update(node, s, time) {
-		if(!this.cnt[node] || s.keyups < this.cnt[node] || s.txtime < this.tt[node]) {
-			this.cnt[node] = s.keyups;
-			this.tim[node] = 0;
-			this.tt[node] = s.txtime;
-			this.avg[node] = 0;
+		const prev = this.tim[node];
+		const reset = prev === undefined || s.keyups < this.cnt[node] || s.txtime < this.tt[node];
+		let txd = 0;
+		let ttd = 0;
+		if(!reset) {
+			txd = s.keyups - this.cnt[node];
+			ttd = s.txtime - this.tt[node];
+			const dt = time - prev;
+			if(ttd > 2 * dt || txd > dt / 3)
+				txd = ttd = 0;
 		}
-		let txd = s.keyups - this.cnt[node];
-		let ttd = s.txtime - this.tt[node];
-		const dt = time - this.tim[node];
-		if(ttd > 2 * dt || txd > dt / 3)
-			txd = ttd = 0;
-		this.tim[node] = time;
-		const txp = dt ? Math.min(100, Math.round(100 * ttd / dt)) : 0;
+		const timeAgo = isNum(s.timeAgo) ? Number(s.timeAgo) : 0;
+		let t = this.last[node] || 0;
+		// A keytime of 0 (even as the string "0"), false, '-', '' or null means the node doesn't report it
+		if(Number(s.keytime) > 0)
+			t = Math.max(t, time - Number(s.keytime));
 		if(s.keyed == 1)
-			this.avg[node] = 100;
-		else if(this.avg[node] + txp > 2)
-			this.avg[node] = Math.round(this.avg[node] / 2 + txp / 2);
-		else
-			this.avg[node] = 0;
-		// Store last Tx Cnt & total time
+			t = Math.max(t, (timeAgo > KEYED_STALE_SECS) ? time : time - timeAgo);
+		else if(txd > 0 || ttd > 0)
+			t = Math.max(t, (time - prev > KEYED_GAP_MAX) ? prev : time - timeAgo);
 		this.cnt[node] = s.keyups;
 		this.tt[node] = s.txtime;
-		return {txd: txd, ttd: ttd, avg: this.avg[node]};
+		this.tim[node] = time;
+		if(t)
+			this.last[node] = t;
+		return {txd: txd, ttd: ttd, last: t || null, age: t ? time - t : null};
 	}
 }
 
@@ -203,54 +214,35 @@ function secsToTimeUnits(secs) {
 }
 
 // The ASL stats keytime (time since the node last keyed) is not reliably reported, and some nodes never show
-// keyed=1 even when active. Fill it in from the other activity indications: if keyed=1 the node is keyed now, so
-// keytime is the age of the stats report (timeAgo). Else if the Tx avg is > 0 and keytime is missing, 0 (nodes that
-// don't report it can show 0, false or null) or over KEYTIME_MAX, use timeAgo if the total Tx time increased in the last request (tx.ttd), or else estimate it from the
-// Tx avg: 60s (avg 100) up to KEYTIME_MAX (avg 1). tx is the result of TxTracker.update().
+// keyed=1 even when active. TxTracker.update() fills it in from the other activity indications, and returns the
+// time since the node was last keyed as tx.age. tx is the result of TxTracker.update().
 // Returns the keytime in secs and its formatted version.
-const KEYTIME_MAX = 600;
 function adjustKeytime(s, tx) {
-	let keytime = s.keytime;
-	// A keytime of 0 (even as the string "0"), false, '' or null means the node doesn't report it
-	if(!(Number(keytime) > 0))
-		keytime = null;
-	if(isNum(s.timeAgo)) {
-		const timeAgo = Number(s.timeAgo);
-		const invalid = (keytime === null) || Number(keytime) > KEYTIME_MAX;
-		if(s.keyed == 1)
-			keytime = timeAgo;
-		else if(tx.avg > 0 && invalid)
-			keytime = (tx.ttd > 0) ? timeAgo : Math.round(Math.max(60, KEYTIME_MAX / Math.sqrt(tx.avg)));
-	}
-	return {keytime: keytime, ktf: secsToTimeUnits(keytime)};
+	return {keytime: tx.age, ktf: secsToTimeUnits(tx.age)};
 }
 
 // Background colors for the stats elements. These return a CSS color, or null if the element
 // should have none. indexColor() returns 'transparent' instead
 const hsl = (h, s, l) => 'hsl(' + h + ',' + s + '%,' + l + '%)';
-// # column: red when Tx is active, or when recently keyed (if keytime is passed), else green if the
-// node is active, and darker green if it is also a web transceiver
-function indexColor(txAvg, active, wt, keytime) {
-	if(txAvg > 5)
-		return hsl(0, 100, convertRange(txAvg, 15, 29));
-	if(keytime !== undefined && keytime !== null && keytime < 300)
-		return hsl(0, 100, convertRange(100 - keytime / 3, 15, 29));
+// # column: same color as the Keyed column if the node was keyed within KEYED_RECENT secs, else green if the node
+// is active, and darker green if it is also a web transceiver
+function indexColor(ktf, keytime, active, wt) {
+	if(isNum(keytime) && keytime < KEYED_RECENT)
+		return keyedColor(ktf, keytime);
 	if(active)
 		return wt ? hsl(150, 50, 20) : hsl(150, 50, 15);
 	return 'transparent';
 }
-// Keyed column. ktf is the formatted keytime, '-' if the node has none.
-// The keyed, txAvg (diff between subsequent txtime vals), and keytime (time since node Rx last keyed)
-// values can be inconsistent. Some nodes never show keyed=1 even when they are in fact keyed; some nodes
-// show an old keytime yet TxAvg indicates recent activity. Don't show bgnd color if data not consistent
-function keyedColor(ktf, keytime, txAvg) {
-	if(ktf === undefined || ktf === null || ktf === '-' || keytime > 86400)
-		return null;
-	if(keytime > 600 && txAvg > 10)
+// Keyed column. ktf is the formatted keytime, '-' if the node has none. No color if there is no valid
+// keytime or it is a day or more
+function keyedColor(ktf, keytime) {
+	if(ktf === undefined || ktf === null || ktf === '-' || !isNum(keytime) || keytime >= 86400)
 		return null;
 	// log of 60, 3600, 86400 ~= 4, 8, 11
 	return hsl(0, 100, convertRange(100 - 9 * Math.log(keytime), 5, 29));
 }
+// Parrot nodes are for echo testing only, so their keyed times are not of interest. True if any value contains 'parrot'
+const isParrot = (...vals) => /parrot/i.test(vals.join(' '));
 function rxColor(pct) {
 	if(isNum(pct) && Number(pct) > 2)
 		return hsl(125, 40, convertRange(2 * pct, 10, 30));

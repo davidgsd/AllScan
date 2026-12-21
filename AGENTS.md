@@ -57,7 +57,7 @@ Repo: https://github.com/davidgsd/AllScan (public, default branch `main`)
 
 ## Where to change what
 - **New stat/column in the Favorites table** (eg. the "Keyed" column): `stats/stats.php` (stat value in `parseStats`), `include/favsUtils.php` (row cells), `index.php` (header cells, add a `FAV_SORT_KEYS` entry in `js/main.js`), `js/main.js` (`updateFavStats`, `favCellValue`, `sortFavStats`), and for the Touch GUI `js/simple.js` (card markup, `applyChannelActivity`) + `css/simple.css`
-- **Colors / rolling Tx average / stats request timing:** `js/common.js` (`indexColor`, `keyedColor`, `rxColor`, `linkColor`, `TxTracker`, `StatsPoller`, `calcReqIntvl`). Both Views use these, so keep them consistent
+- **Colors / last keyed time / stats request timing:** `js/common.js` (`indexColor`, `keyedColor`, `rxColor`, `linkColor`, `TxTracker`, `StatsPoller`, `calcReqIntvl`). Both Views use these, so keep them consistent
 - **Connect/disconnect/DTMF/restart actions:** `astapi/connect.php`, `astapi/cmd.php` + `connectNode()`, `disconnectNode()`, `dtmfCmd()`, `astrestart()` in `js/main.js`
 - **Favorites add/edit/delete:** `index.php` (`processForm`), `include/favsUtils.php`, editor dialog in `js/main.js`
 - **Scheduler:** `astapi/schedule.php`, `include/scheduleUtils.php`, `_tools/runSchedule.php`, dialog in `js/main.js`

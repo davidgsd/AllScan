@@ -143,13 +143,14 @@ function getChannelStatsNodes() {
 
 function updateChannelActivity(stats) {
 	const node = String(stats.node);
-	// Calculate rolling avg Tx activity indication
+	// Update the time the node was last keyed
 	const tx = txTracker.update(node, stats, Math.floor(Date.now() / 1000));
 	const channel = simple.channelByNode[node];
 	if(!channel)
 		return;
-	const kt = adjustKeytime(stats, tx);
-	channel.activity = {active: stats.active == 1, wt: stats.wt == 1, txAverage: tx.avg,
+	const parrot = isParrot(channel.label, channel.name, channel.desc, channel.loc);
+	const kt = parrot ? {keytime: null, ktf: '-'} : adjustKeytime(stats, tx);
+	channel.activity = {active: stats.active == 1, wt: stats.wt == 1,
 		rxPct: stats.busyPct, linkCnt: stats.linkCnt, ktf: kt.ktf, keytime: kt.keytime};
 	const button = el.channelsGrid.querySelector('[data-node="' + node + '"]');
 	if(button)
@@ -165,7 +166,7 @@ function setBadge(badge, text, color) {
 }
 
 function applyChannelActivity(button, activity) {
-	const keyed = activity.txAverage > 5;
+	const keyed = isNum(activity.keytime) && activity.keytime < KEYED_RECENT;
 	const hasKeytime = activity.ktf !== undefined && activity.ktf !== null && activity.ktf !== '-';
 	const index = button.querySelector('.channel-index');
 	if(index) {
@@ -173,11 +174,11 @@ function applyChannelActivity(button, activity) {
 		if(c0)
 			c0.style.textDecoration = 'none';
 		c0 = index;
-		index.style.backgroundColor = indexColor(activity.txAverage, activity.active, activity.wt);
+		index.style.backgroundColor = indexColor(activity.ktf, activity.keytime, activity.active, activity.wt);
 		index.style.textDecoration = 'underline';
 	}
 	setBadge(button.querySelector('.channel-keyed'), hasKeytime ? String(activity.ktf) : '-',
-		keyedColor(activity.ktf, activity.keytime, activity.txAverage));
+		keyedColor(activity.ktf, activity.keytime));
 	setBadge(button.querySelector('.channel-rx'), isNum(activity.rxPct) ? String(activity.rxPct) + '%' : '-',
 		rxColor(activity.rxPct));
 	setBadge(button.querySelector('.channel-lcnt'),

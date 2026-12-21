@@ -130,7 +130,10 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 3. Other features that are highly requested or that seem like a good fit
 
 # Release Notes
-**v1.15 2026-12-19**<br>
+**v1.16 2026-12-20**<br>
+Fix issue where Tx activity stats (# col background color and Keyed col values) would be incorrect for awhile if the browser/device goes to sleep and later wakes up and stats scanning resumes. Tx activity is now recorded with a timestamp of when stats.keyed was last =1, .keytime was valid, or .txtime or .keyups changed. This gives more accurate data than the previous use of a Tx activity rolling average and prevents any issues relating to delays between stats request data.
+
+**v1.15 2026-12-19**<br
 Favorites table sorting is now done purely in JavaScript, and if sorted on a live stats column (Keyed, Rx%, LCnt) will automatically re-sort when ASL Stats updates change a value in that column. Update Keyed column to also use other ASL Stats activity indications for nodes that do not report a reliable stats keytime: If keyed=1, keytime is set to the stats timestamp, and if the node's Tx activity is > 0 but keytime is missing or > 10 minutes keytime is estimated from the Tx activity rolling average.
 
 **v1.14 2026-12-16**<br>
