@@ -128,6 +128,7 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 1. Enhanced Favorites management features, saving favorites in the AllScan DB, support for web-based favorites files
 2. Enhanced stats features, caching of stats data
 3. Other features that are highly requested or that seem like a good fit
+
 In Dec. '26 I started using Claude which has now enabled me to add new features much more quickly - stay tuned for some cool new features coming in 2027.
 
 # Release Notes
