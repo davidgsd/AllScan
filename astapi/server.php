@@ -294,7 +294,6 @@ function parseNode($fp, $rptStatus, $sawStatus) {
 				$conns[] = $arr;
 			}
 		}
-        $rxKeyed = $txKeyed = $numLinks = $numALinks = 0;
 		if(preg_match('/Var: RPT_RXKEYED=(.)/', $line, $matches)) {
 			$rxKeyed = $matches[1];
 		}
