@@ -35,7 +35,8 @@ foreach($nodes as $n) {
 	}
 	$error = '';
 	$retcode = 0;
-	$url = "http://stats.allstarlink.org/api/stats/$n";
+	// $url = "http://stats.allstarlink.org/api/stats/$n";
+	$url = "https://api.allstarlink.org/v1/stats/$n";
 	$data = doWebRequest($url, null, $error, $retcode);
 	if(!$data) {
 		sendData(['status' => "ASL stats $error", 'node' => $n, 'retcode' => $retcode], 'stats');
@@ -45,12 +46,15 @@ foreach($nodes as $n) {
 	$s = parseStats($resp, $time);
 	if(!isset($s->node)) {
 		$s->node = $n;
-		$s->active = $s->keyed = $s->uptime = $s->txtime = $s->keyups = $s->kerchunks = $s->txperday = 0;
-		$s->busyPct = $s->linkCnt = $s->avgTx = '-';
+		$s->active = $s->keyed = $s->uptime = $s->txtime = $s->keyups = $s->kerchunks = $s->txperday = $s->lastkeyup = 0;
+		$s->busyPct = $s->linkCnt = $s->avgTx = $s->ktf = '-';
 	}
 	$time = $s->timeAgo ?? '-';
 	$uph = round($s->uptime/3600) . 'h';
 	$txh = round($s->txtime/3600) . 'h';
+	if($s->lastkeyup && !$s->keytime) {
+		$s->keytime = max($time - $s->lastkeyup, 0);
+	}
 	$s->ktf = secsToTimeUnits($s->keytime);
 	// Data structure: event=stats; status=LogMsg; stats=statsStruct
 	$msg = "$n Act=$s->active $time $uph Tx=$s->keyed $txh $s->keyups/$s->kerchunks $s->txperday/d {$s->avgTx}s "
@@ -75,7 +79,8 @@ function parseStats($resp, $time) {
 		$s->busyPct = ($s->uptime > 60 && $s->txtime > 10) ? round(100 * $s->txtime / $s->uptime) : '-';
 		$s->linkCnt = _count($data->links);
 		$s->keyed = $data->keyed ? '1' : '0';
-		$s->keytime = $data->keytime;
+		$s->keytime = $data->keytime ?? null;
+		$s->lastkeyup = $data->lastkeyup;
 		$s->time = $data->time;
 		$s->timeAgo = max($time - $data->time, 0);
 		unset($data->linkedNodes);
@@ -84,9 +89,12 @@ function parseStats($resp, $time) {
 	}
 	if(isset($resp->node)) {
 		$node = $resp->node;
-		$s->regtime = $node->regseconds;
+		$s->regtime = max($node->regseconds, $node->reg6seconds);
 		$s->status = $node->Status;
-		$s->active = ($s->status === 'Active') ? '1' : '0';
+		if(isset($s->status))
+			$s->active = ($s->status === 'Active') ? '1' : '0';
+		else
+			$s->active = ($time - $s->regtime <= 600) ? '1' : '0';
 		$s->wt = $node->access_webtransceiver;
 	}
 	return $s;

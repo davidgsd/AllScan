@@ -85,10 +85,10 @@ $saved = [];
 $nodeTime = [];
 //$n = 0;
 while(!empty($fp[$node])) {
-    if(!($connectedNodes = getNode($fp[$node], $node))) {
-        usleep(1000000);
-        continue;
-    };
+	if(!($connectedNodes = getNode($fp[$node], $node))) {
+		usleep(1000000);
+		continue;
+	}
 	$sortedConnectedNodes = sortNodes($connectedNodes);
 	$info = getAstInfo($fp[$node], $node);
 	// Build array of time values
@@ -212,7 +212,7 @@ function getNode($fp, $node) {
 		// On ASL3 if Asterisk restarts above error repeats indefinitely. Let client JS reinit connection.
 		if(++$errCnt > 9)
 			exit();
-        return null;
+		return null;
 	}
 	// format of Conn lines: Node# isKeyed lastKeySecAgo lastUnkeySecAgo
 	$actionID = 'sawstat' . $actionRand;
