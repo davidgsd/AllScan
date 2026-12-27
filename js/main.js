@@ -38,7 +38,8 @@ function asInit(url, sortParms) {
 		getNodes: getFavNodes,
 		onStats: updateFavStats,
 		onMsg: scanMsg,
-		onError: statMsg
+		onError: statMsg,
+		onDebug: debugMsg
 	});
 	statsPoller.start(250);
 }
@@ -162,6 +163,7 @@ function statMsg(msg) {
 	lastStatMsg = msg;
 }
 const scanMsg = msg => scanmsg.innerHTML = msg;
+const debugMsg = msg => statMsg('<pre>' + msg + '</pre>');
 const handleErrMsgEvent = event => statMsg('ERROR: ' + JSON.parse(event.data).status);
 
 function handleConnectionEvent(event) {

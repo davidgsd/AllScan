@@ -44,22 +44,24 @@ foreach($nodes as $n) {
 	}
 	$resp = json_decode($data);
 	$s = parseStats($resp, $time);
+	// $dbg = htmlspecialchars(varDump($s, true));
 	if(!isset($s->node)) {
 		$s->node = $n;
 		$s->active = $s->keyed = $s->uptime = $s->txtime = $s->keyups = $s->kerchunks = $s->txperday = $s->lastkeyup = 0;
 		$s->busyPct = $s->linkCnt = $s->avgTx = $s->ktf = '-';
 	}
-	$time = $s->timeAgo ?? '-';
+	$t = $s->timeAgo ?? '-';
 	$uph = round($s->uptime/3600) . 'h';
 	$txh = round($s->txtime/3600) . 'h';
-	if($s->lastkeyup && !$s->keytime) {
-		$s->keytime = max($time - $s->lastkeyup, 0);
-	}
-	$s->ktf = secsToTimeUnits($s->keytime);
+	$kt = $s->lastkeyup ? max($time - $s->lastkeyup, 0) : $s->keytime;
+	$s->ktf = secsToTimeUnits($kt);
 	// Data structure: event=stats; status=LogMsg; stats=statsStruct
-	$msg = "$n Act=$s->active $time $uph Tx=$s->keyed $txh $s->keyups/$s->kerchunks $s->txperday/d {$s->avgTx}s "
+	$msg = "$n Act=$s->active $t $uph Tx=$s->keyed $txh $s->keyups/$s->kerchunks $s->txperday/d {$s->avgTx}s "
 		. "Rx%=$s->busyPct last=$s->ktf LCnt=$s->linkCnt WT=$s->wt";
-	sendData(['status' => $msg, 'stats' => $s], 'stats');
+	$a = ['status' => $msg, 'stats' => $s];
+	if(isset($dbg))
+		$a['debug'] = $dbg;
+	sendData($a, 'stats');
 }
 
 exit();
@@ -69,6 +71,7 @@ function parseStats($resp, $time) {
 	if(isset($resp->stats)) {
 		$stats = $resp->stats;
 		$s->node = $stats->node;
+		$s->lastkeyup = $stats->lastkeyup;
 		$data = $stats->data;
 		$s->uptime = $data->apprptuptime;
 		$s->keyups = $data->totalkeyups;
@@ -80,7 +83,6 @@ function parseStats($resp, $time) {
 		$s->linkCnt = _count($data->links);
 		$s->keyed = $data->keyed ? '1' : '0';
 		$s->keytime = $data->keytime ?? null;
-		$s->lastkeyup = $data->lastkeyup;
 		$s->time = $data->time;
 		$s->timeAgo = max($time - $data->time, 0);
 		unset($data->linkedNodes);
@@ -100,7 +102,7 @@ function parseStats($resp, $time) {
 	return $s;
 }
 
-function doWebRequest($url, $parms=null, &$error, &$retcode) {
+function doWebRequest($url, $parms, &$error, &$retcode) {
 	//$httpCodes = [400 => 'Timeout', 403 => 'Forbidden', 404 => 'Error', 429 => 'Too Many Requests'];
 	if(function_exists('curl_init')) {
 		$ch = curl_init();

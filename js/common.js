@@ -99,6 +99,7 @@ class StatsPoller {
 	handleResponse(status, text) {
 		if(status != 200) {
 			this.error('/stats/ HTTP error ' + status + '. Retrying in 15 Secs...');
+			this.start(15000);
 			return;
 		}
 		// statMsg('statsResponse: ' + xhs.responseText);
@@ -109,8 +110,11 @@ class StatsPoller {
 		// Data structure: event=stats; status=LogMsg; stats=statsStruct
 		if(!data) {
 			this.error('/stats/ invalid response. Retrying in 15 Secs...');
+			this.start(15000);
 			return;
 		}
+		if(data.debug && this.options.onDebug)
+			this.options.onDebug(data.debug);
 		if(data.stats === undefined) {
 			if(data.retcode == 404) {
 				this.msg('ASL Stats 404 response for node ' + data.node + '. Check node number.');
@@ -182,7 +186,9 @@ class TxTracker {
 		const timeAgo = isNum(s.timeAgo) ? Number(s.timeAgo) : 0;
 		let t = this.last[node] || 0;
 		// A keytime of 0 (even as the string "0"), false, '-', '' or null means the node doesn't report it
-		if(Number(s.keytime) > 0)
+		if(Number(s.lastkeyup) > 0)
+			t = Number(s.lastkeyup);
+		else if(Number(s.keytime) > 0)
 			t = Math.max(t, time - Number(s.keytime));
 		if(s.keyed == 1)
 			t = Math.max(t, (timeAgo > KEYED_STALE_SECS) ? time : time - timeAgo);

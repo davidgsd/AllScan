@@ -132,6 +132,9 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 In Dec. '26 I started using Claude which has now enabled me to add new features much more quickly - stay tuned for some cool new features coming in 2027.
 
 # Release Notes
+**v1.18 2026-12-27**<br>
+AllStarLink has readded the `keytime` parameter to the stats API, as well as a new similar parameter `lastkeyup` which may be more accurate. AllScan will now use `lastkeyup` if valid or otherwise will use `keytime` when populating the Keyed column, and # column background color.
+
 **v1.17 2026-12-26**<br>
 AllStarLink upgraded to a new stats API on 12/26, and the keyed, keytime, and status fields provided in the original API are no longer returned or not working. This fixes the issue with the status field being missing by replacing it with a check of the last registration time. Workarounds for the missing / not working keyed and keytime/lastkeyup fields are still pending. As a result the Keyed column may be missing data for nodes that have not keyed up in the past 10 minutes.
 
