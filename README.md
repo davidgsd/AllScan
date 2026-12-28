@@ -23,7 +23,7 @@ Color codes for '#' column:
 Color codes for 'Node' column:
 * Dark Green: Node is currently connected
 
-'Keyed' column: The remote node's reported time since the receiver was last keyed.
+'Keyed' column: Time since the remote node was last keyed.
 
 'Rx%' column: The remote node's reported TxTime divided by its Uptime, provides a general indication of how busy the node tends to be.
 
@@ -133,13 +133,13 @@ In Dec. '26 I started using Claude, which has enabled me to add new features muc
 
 # Release Notes
 **v1.19 2026-12-27**<br>
-Optimizations for potential cases where device/browser is asleep or there are changes in netowrk connectivity, various error conditions, etc. Support gzip encoding of stats API responses.
+Optimizations for potential cases where device/browser is asleep or there are changes in network connectivity, various error conditions, etc. Support gzip encoding of stats API responses.
 
 **v1.18 2026-12-27**<br>
 AllStarLink has readded the `keytime` parameter to the stats API as well as a new `lastkeyup` parameter which should be more accurate (thanks to N8EI). AllScan will now use `lastkeyup` if valid or `keytime` otherwise when populating the Keyed column and # column background color.
 
 **v1.17 2026-12-26**<br>
-AllStarLink upgraded to a new stats API on 12/26, and the keyed, keytime, and status fields provided in the original API were no longer being returned or were not working. Fixed issue with missing `status` field by replacing it with a check of the last registration time. Workarounds for other fields are still pending.
+AllStarLink upgraded to a new stats API on 12/26, and the keyed, keytime, and status fields provided in the original API were no longer being returned or were not working. Fixed issue with missing `status` field by replacing it with a check of the last registration time.
 
 **v1.16 2026-12-20**<br>
 Fix issue where Tx activity stats (# col background color and Keyed col values) would be incorrect for awhile if the browser/device goes to sleep and later wakes up and stats scanning resumes. Tx activity is now recorded with a timestamp of when stats.keyed was last =1, .keytime was valid, or .txtime or .keyups changed. This gives more accurate data than the previous use of a Tx activity rolling average and prevents any issues relating to delays between stats request data.
