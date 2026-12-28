@@ -1,6 +1,6 @@
 #!/usr/bin/php
 <?php
-$AllScanInstallerUpdaterVersion = "1.31";
+$AllScanInstallerUpdaterVersion = "1.32";
 $asurl = 'https://github.com/davidgsd/AllScan';
 define('NL', "\n");
 // Execute this script by running "sudo ./AllScanInstallUpdate.php" from any directory.
@@ -332,7 +332,7 @@ function checkUpdate(&$ver) {
 		return true;
 
 	$url = "https://raw.githubusercontent.com/davidgsd/AllScan/main/$fname";
-	$file = file($url);
+	$file = fetchLines($url);
 	if(empty($file))
 		errExit("Retrieve $fname from github failed. Try executing \"wget '$url'\" and check error messages. Also confirm that your node supports https and that its system time/RTC is set correctly.");
 
@@ -355,7 +355,7 @@ function checkInstallerVersion() {
 	$fname = basename(__FILE__);
 	msg("Checking github version...");
 	$url = "https://raw.githubusercontent.com/davidgsd/AllScan/main/$fname";
-	$file = file($url);
+	$file = fetchLines($url);
 	if(empty($file))
 		errExit("Retrieve $fname from github failed. Try executing \"wget '$url'\" and check error messages. Also confirm that your node supports https and that its system time/RTC is set correctly.");
 
@@ -371,6 +371,20 @@ function checkInstallerVersion() {
 	msg("AllScan Installer/Updater github version: $gver");
 	if($AllScanInstallerUpdaterVersion != $gver)
 		errExit("This file is out-of-date. Please visit $asurl and follow the install/update instructions there.");
+}
+
+// Retrieve a file from github as an array of lines. PHP's default HTTP/1.0 requests are rejected by github's servers
+// (426 Upgrade Required, or a 503 error), so use HTTP/1.1. Retry a few times as github can return temporary errors
+function fetchLines($url) {
+	$opts = ['http' => ['protocol_version' => 1.1, 'user_agent' => 'AllScan-Updater', 'header' => 'Connection: close']];
+	$ctx = stream_context_create($opts);
+	for($i = 0; $i < 3; $i++) {
+		$file = @file($url, 0, $ctx);
+		if(!empty($file))
+			return $file;
+		sleep(2);
+	}
+	return [];
 }
 
 // Execute command, show the command, show the output and return val
