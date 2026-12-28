@@ -6,6 +6,7 @@ const apiDir = 'api/';
 let source, evtSrcUrl, evtSrcRldTmr, statsPoller;
 let hbcnt = 0, pgTitle;
 let lastStatMsg = '', localNode, lnodes = [];
+const favInfo = {}; // Last active and web transceiver status of each favorite
 const txTracker = new TxTracker();
 // DOM elements
 let hb, rnode, conncnt, ftbl, statmsg, scanmsg, cputemp;
@@ -30,6 +31,8 @@ function asInit(url, sortParms) {
 	// Handle offline/online events
 	window.addEventListener('online', handleOnlineEvent);
 	window.addEventListener('offline', handleOfflineEvent);
+	// Update the Keyed column when the page becomes visible again
+	document.addEventListener('visibilitychange', handleVisibilityChange);
 	// Apply any sort specified in the URL parms to the Favorites table
 	initFavSort(sortParms);
 	// Init ASL stats & API functions
@@ -39,7 +42,8 @@ function asInit(url, sortParms) {
 		onStats: updateFavStats,
 		onMsg: scanMsg,
 		onError: statMsg,
-		onDebug: debugMsg
+		onDebug: debugMsg,
+		onResume: handleResume
 	});
 	statsPoller.start(250);
 }
@@ -81,12 +85,19 @@ function handleOnlineEvent() {
 	statMsg('Online event received: Restarting EventSrc & Stats in 15 Seconds...');
 	evtSrcRldTmr = setTimeout(initEventSrc, 14750);
 	statsPoller.restart(15000);
+	handleResume();
+}
+// Stats scanning was interrupted, eg. the PC was asleep
+function handleResume() {
+	txTracker.markGap(unixtime());
+	refreshFavKeyed();
 }
 function handleOfflineEvent() {
 	statMsg('Offline event received');
 	clearTimeout(evtSrcRldTmr);
-	statsPoller.stop();
+	// Stats requests keep retrying every 15s while offline, so scanning can't be left stopped if no online event arrives
 }
+const handleVisibilityChange = () => document.hidden || refreshFavKeyed();
 
 // ASL stats: request one favorite's stats at a time and show them in the Favorites table
 function getFavNodes() {
@@ -122,6 +133,7 @@ function updateFavStats(s, status) {
 		const sortText = sortCell.textContent;
 		// Update the time the node was last keyed
 		const tx = txTracker.update(node, s, time);
+		favInfo[node] = {active: s.active == 1, wt: s.wt == 1};
 		// Highlight Fav#
 		if(c0)
 			c0.style.textDecoration = 'none';
@@ -145,6 +157,28 @@ function updateFavStats(s, status) {
 			resort = true;
 	}
 	if(resort)
+		applyFavSort();
+}
+// Update the # and Keyed columns from the time each node was last keyed, so they are correct even if the stats
+// scan has been stopped or delayed, eg. if the browser was asleep. Values for nodes that keyed during that time
+// are corrected by their next stats response.
+function refreshFavKeyed() {
+	if(!ftbl)
+		return;
+	const time = unixtime();
+	for(let r = 1; r < ftbl.rows.length; r++) {
+		const cells = ftbl.rows[r].cells;
+		const node = cells[1].innerHTML;
+		const last = txTracker.last[node];
+		const info = favInfo[node];
+		if(!last || !info || isParrot(cells[2].textContent, cells[3].textContent, cells[4].textContent))
+			continue;
+		const keytime = Math.max(time - last, 0);
+		const ktf = secsToTimeUnits(keytime);
+		cells[0].style.backgroundColor = indexColor(ktf, keytime, info.active, info.wt);
+		setStatCell(cells[5], ktf, keyedColor(ktf, keytime));
+	}
+	if(favSortCol >= FAV_STATS_COL)
 		applyFavSort();
 }
 function setStatCell(cell, val, color) {

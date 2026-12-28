@@ -129,14 +129,17 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 2. Enhanced stats features, caching of stats data
 3. Other features that are highly requested or that seem like a good fit
 
-In Dec. '26 I started using Claude which has now enabled me to add new features much more quickly - stay tuned for some cool new features coming in 2027.
+In Dec. '26 I started using Claude, which has enabled me to add new features much more quickly. Stay tuned for some cool new features coming in 2027.
 
 # Release Notes
+**v1.19 2026-12-27**<br>
+Optimizations for potential cases where device/browser is asleep or there are changes in netowrk connectivity, various error conditions, etc. Support gzip encoding of stats API responses.
+
 **v1.18 2026-12-27**<br>
-AllStarLink has readded the `keytime` parameter to the stats API, as well as a new similar parameter `lastkeyup` which may be more accurate. AllScan will now use `lastkeyup` if valid or otherwise will use `keytime` when populating the Keyed column, and # column background color.
+AllStarLink has readded the `keytime` parameter to the stats API as well as a new `lastkeyup` parameter which should be more accurate (thanks to N8EI). AllScan will now use `lastkeyup` if valid or `keytime` otherwise when populating the Keyed column and # column background color.
 
 **v1.17 2026-12-26**<br>
-AllStarLink upgraded to a new stats API on 12/26, and the keyed, keytime, and status fields provided in the original API are no longer returned or not working. This fixes the issue with the status field being missing by replacing it with a check of the last registration time. Workarounds for the missing / not working keyed and keytime/lastkeyup fields are still pending. As a result the Keyed column may be missing data for nodes that have not keyed up in the past 10 minutes.
+AllStarLink upgraded to a new stats API on 12/26, and the keyed, keytime, and status fields provided in the original API were no longer being returned or were not working. Fixed issue with missing `status` field by replacing it with a check of the last registration time. Workarounds for other fields are still pending.
 
 **v1.16 2026-12-20**<br>
 Fix issue where Tx activity stats (# col background color and Keyed col values) would be incorrect for awhile if the browser/device goes to sleep and later wakes up and stats scanning resumes. Tx activity is now recorded with a timestamp of when stats.keyed was last =1, .keytime was valid, or .txtime or .keyups changed. This gives more accurate data than the previous use of a Tx activity rolling average and prevents any issues relating to delays between stats request data.

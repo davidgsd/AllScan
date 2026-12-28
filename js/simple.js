@@ -43,7 +43,8 @@ function simpleInit() {
 	simple.statsPoller = new StatsPoller({
 		url: simple.baseUrl + '/stats/stats.php',
 		getNodes: getChannelStatsNodes,
-		onStats: updateChannelActivity
+		onStats: updateChannelActivity,
+		onResume: handleResume
 	});
 	simple.statsPoller.start(250);
 }
@@ -66,6 +67,8 @@ function bindControls() {
 	el.scrollDownBtn.addEventListener('click', () => scrollChannels(1));
 	el.channelsViewport.addEventListener('scroll', updateScrollButtons);
 	window.addEventListener('resize', updateScrollButtons);
+	// Update the Keyed times when the page becomes visible again
+	document.addEventListener('visibilitychange', () => document.hidden || refreshChannelKeyed());
 	window.addEventListener('beforeunload', () => {
 		closeEventSource();
 		simple.statsPoller.stop();
@@ -165,6 +168,29 @@ function setBadge(badge, text, color) {
 	badge.style.backgroundColor = color || '';
 }
 
+// Update each channel's Keyed time and # color from the time its node was last keyed, so they are correct even if
+// the stats scan has been delayed, eg. if the browser was asleep. Values for nodes that keyed during that time
+// are corrected by their next stats response.
+function refreshChannelKeyed() {
+	const time = Math.floor(Date.now() / 1000);
+	simple.channels.forEach(channel => {
+		const node = String(channel.node);
+		const last = txTracker.last[node];
+		const activity = channel.activity;
+		if(!last || !activity || isParrot(channel.label, channel.name, channel.desc, channel.loc))
+			return;
+		activity.keytime = Math.max(time - last, 0);
+		activity.ktf = secsToTimeUnits(activity.keytime);
+		const button = el.channelsGrid.querySelector('[data-node="' + node + '"]');
+		if(button)
+			applyChannelActivity(button, activity);
+	});
+}
+// Stats scanning was interrupted, eg. the PC was asleep
+function handleResume() {
+	txTracker.markGap(Math.floor(Date.now() / 1000));
+	refreshChannelKeyed();
+}
 function applyChannelActivity(button, activity) {
 	const keyed = isNum(activity.keytime) && activity.keytime < KEYED_RECENT;
 	const hasKeytime = activity.ktf !== undefined && activity.ktf !== null && activity.ktf !== '-';

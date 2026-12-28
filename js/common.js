@@ -4,12 +4,19 @@ const $ = id => document.getElementById(id);
 let c0;
 
 // POST url-encoded data. cb(status, responseText) is called when done; status is 0 if the request failed
-async function post(url, data, cb) {
+// or if timeoutMs is given and the request took longer than that
+async function post(url, data, cb, timeoutMs) {
 	const options = {
 		method: 'POST',
 		headers: {'Content-Type': 'application/x-www-form-urlencoded'},
 		body: new URLSearchParams(data).toString()
 	};
+	let timer = null;
+	if(timeoutMs) {
+		const ctl = new AbortController();
+		options.signal = ctl.signal;
+		timer = setTimeout(() => ctl.abort(), timeoutMs);
+	}
 	let status = 0;
 	let text = '';
 	try {
@@ -19,6 +26,7 @@ async function post(url, data, cb) {
 	} catch(e) {
 		// Request failed. Status stays 0
 	}
+	clearTimeout(timer);
 	cb(status, text);
 }
 
@@ -59,6 +67,11 @@ function calcReqIntvl(statsReqCnt, favsCnt) {
 //   onStats(stats, status): called with the stats for each node, and the status message
 //   onMsg(msg): optional, called with scan messages
 //   onError(msg): optional, called with HTTP errors, the first time one occurs
+//   onDebug(text): optional, called with debug text from the stats response
+//   onResume(lateSecs): optional, called when a request is made over RESUME_LATE_MS later than it was due, eg. after
+//     the browser or PC was asleep, so that data that has aged since the last response can be updated. The request
+//     rate also goes back to the fast initial rate, to bring all the nodes' stats up to date quickly
+const RESUME_LATE_MS = 30000;
 class StatsPoller {
 	constructor(options) {
 		this.options = options;
@@ -67,10 +80,12 @@ class StatsPoller {
 		this.nodeCnt = 0;  // Count of nodes being scanned
 		this.err = false;  // Set once an HTTP error has been reported, until the next successful response
 		this.tmr = null;
+		this.due = 0;      // Time the next request is due
 	}
 	// Request the next node's stats in delay ms
 	start(delay) {
 		clearTimeout(this.tmr);
+		this.due = Date.now() + delay;
 		this.tmr = setTimeout(() => this.request(), delay);
 	}
 	stop() {
@@ -84,22 +99,30 @@ class StatsPoller {
 	request() {
 		// ASL API request limit is 30 reqs/minute. In case of multiple users ideally do no
 		// more than one req per 4 secs and increase that time if any requests return an error.
+		const late = Date.now() - this.due;
+		if(this.due && late > RESUME_LATE_MS) {
+			this.reqCnt = 0;
+			if(this.options.onResume)
+				this.options.onResume(Math.round(late / 1000));
+		}
 		const nodes = this.options.getNodes();
 		this.nodeCnt = nodes.length;
-		if(this.nodeCnt == 0)
+		if(this.nodeCnt == 0) {
+			this.start(15000);
 			return;
+		}
 		if(this.idx >= this.nodeCnt)
 			this.idx = 0;
 		const node = nodes[this.idx];
 		//statMsg('Requesting ASL Stats for ' + node + '...');
 		//var parms = 'node=' + rnodes.join(',');
 		this.reqCnt++;
-		post(this.options.url, {node: node}, (status, text) => this.handleResponse(status, text));
+		post(this.options.url, {node: node}, (status, text) => this.handleResponse(status, text), 20000);
 	}
 	handleResponse(status, text) {
 		if(status != 200) {
+			this.idx++; // Move on, so one node that always errors can't stop the others being scanned
 			this.error('/stats/ HTTP error ' + status + '. Retrying in 15 Secs...');
-			this.start(15000);
 			return;
 		}
 		// statMsg('statsResponse: ' + xhs.responseText);
@@ -109,8 +132,8 @@ class StatsPoller {
 		} catch(e) {}
 		// Data structure: event=stats; status=LogMsg; stats=statsStruct
 		if(!data) {
+			this.idx++;
 			this.error('/stats/ invalid response. Retrying in 15 Secs...');
-			this.start(15000);
 			return;
 		}
 		if(data.debug && this.options.onDebug)
@@ -130,7 +153,12 @@ class StatsPoller {
 			return;
 		}
 		this.idx++;
-		this.options.onStats(data.stats, data.status);
+		// An error updating the display must not stop the scan
+		try {
+			this.options.onStats(data.stats, data.status);
+		} catch(e) {
+			this.msg('Stats update error: ' + e.message);
+		}
 		let tms = calcReqIntvl(this.reqCnt, this.nodeCnt);
 		// Don't request stats for same node more than every ~30s
 		if(tms * this.nodeCnt < 30000 && this.reqCnt >= 2 * this.nodeCnt)
@@ -153,21 +181,25 @@ class StatsPoller {
 	}
 }
 
-const KEYED_GAP_MAX = 600; // Secs between samples beyond which activity seen can't be dated as recent
 const KEYED_STALE_SECS = 60; // A keyed=1 report older than this: assume the node is still keyed
 const KEYED_RECENT = 600; // Keyed and # column colors are shown if keyed within this many secs
 
 // Tracks the time (unix secs) each node was last keyed, from successive ASL stats samples. The time is the latest of:
 // the stats keytime (if the node reports a valid one), the stats timestamp if keyed=1 (or now if that is over
 // KEYED_STALE_SECS old, as the node is probably still keyed), and the time that a change in total keyups or Tx time
-// was seen. If more than KEYED_GAP_MAX has passed since the node's previous sample (eg. the PC was asleep) a
-// change in those totals could have happened at any time in the gap, so it's dated at the previous sample.
+// was seen. A change in those totals seen in a sample that follows a gap in the stats scan (see markGap(), eg. the
+// PC was asleep) could have happened at any time in the gap, so it is ignored rather than dated as recent.
 class TxTracker {
 	constructor() {
 		this.cnt = {};  // Last Tx Cnt (keyups)
 		this.tt = {};   // Last total Tx time
 		this.tim = {};  // Time of last sample
 		this.last = {}; // Time the node was last keyed
+		this.gapTime = 0; // Time of the last gap in the stats scan
+	}
+	// Call when the stats scan was interrupted at time, eg. the PC was asleep or offline
+	markGap(time) {
+		this.gapTime = time;
 	}
 	// Returns Tx count and time deltas since the last sample, the time the node was last keyed (null if
 	// unknown), and its age in secs as of this sample (null if unknown)
@@ -180,7 +212,7 @@ class TxTracker {
 			txd = s.keyups - this.cnt[node];
 			ttd = s.txtime - this.tt[node];
 			const dt = time - prev;
-			if(ttd > 2 * dt || txd > dt / 3)
+			if(ttd > 2 * dt || txd > dt / 3 || prev < this.gapTime)
 				txd = ttd = 0;
 		}
 		const timeAgo = isNum(s.timeAgo) ? Number(s.timeAgo) : 0;
@@ -193,7 +225,7 @@ class TxTracker {
 		if(s.keyed == 1)
 			t = Math.max(t, (timeAgo > KEYED_STALE_SECS) ? time : time - timeAgo);
 		else if(txd > 0 || ttd > 0)
-			t = Math.max(t, (time - prev > KEYED_GAP_MAX) ? prev : time - timeAgo);
+			t = Math.max(t, time - timeAgo);
 		this.cnt[node] = s.keyups;
 		this.tt[node] = s.txtime;
 		this.tim[node] = time;
