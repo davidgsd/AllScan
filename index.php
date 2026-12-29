@@ -179,6 +179,7 @@ function processForm($parms, &$msg) {
 				$n = count($favs);
 			}
 			$insertLn = 0;
+			$favNodes = [];
 			for($i=0; $i < $n; $i++) {
 				if(strpos($favs[$i], 'cmd[]') === 0) {
 					if(strpos($favs[$i], " $node\"")) {
@@ -186,7 +187,13 @@ function processForm($parms, &$msg) {
 						break(2);
 					}
 					$insertLn = $i + 2;
+					if(preg_match('/[0-9]{4,8}/', $favs[$i], $m) == 1)
+						$favNodes[$m[0]] = 1;
 				}
+			}
+			if(count($favNodes) >= MAX_FAVS) {
+				$msg[] = error("Favorites limit of " . MAX_FAVS . " reached. Delete a favorite before adding another.");
+				break;
 			}
 			if(!$insertLn)
 				$insertLn = $n;

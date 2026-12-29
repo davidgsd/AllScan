@@ -7,6 +7,7 @@ let source, evtSrcUrl, evtSrcRldTmr, statsPoller;
 let hbcnt = 0, pgTitle;
 let lastStatMsg = '', localNode, lnodes = [];
 const favInfo = {}; // Last active and web transceiver status of each favorite
+let favSortTmr = null;
 const txTracker = new TxTracker();
 // DOM elements
 let hb, rnode, conncnt, ftbl, statmsg, scanmsg, cputemp;
@@ -41,6 +42,7 @@ function asInit(url, sortParms) {
 		getNodes: getFavNodes,
 		onStats: updateFavStats,
 		onMsg: scanMsg,
+		onStatsDone: handleStatsDone,
 		onError: statMsg,
 		onDebug: debugMsg,
 		onResume: handleResume
@@ -134,19 +136,20 @@ function updateFavStats(s, status) {
 		// Update the time the node was last keyed
 		const tx = txTracker.update(node, s, time);
 		favInfo[node] = {active: s.active == 1, wt: s.wt == 1};
-		// Highlight Fav#
-		if(c0)
-			c0.style.textDecoration = 'none';
-		c0 = cells[0];
-		c0.style.textDecoration = 'underline';
-		// Show stats
-		const txInfo = (s.keyed != 1 && (tx.txd || tx.ttd)) ? (' Tx ' + tx.txd + '/' + tx.ttd) : '';
-		scanMsg(c0.innerHTML + ': ' + status + txInfo);
+		// Highlight Fav# and show stats, when scanning one node at a time. The status is not given if all nodes' stats are updated at once
+		if(status !== undefined) {
+			if(c0)
+				c0.style.textDecoration = 'none';
+			c0 = cells[0];
+			c0.style.textDecoration = 'underline';
+			const txInfo = (s.keyed != 1 && (tx.txd || tx.ttd)) ? (' Tx ' + tx.txd + '/' + tx.ttd) : '';
+			scanMsg(c0.innerHTML + ': ' + status + txInfo);
+		}
 		//statMsg(c0.innerHTML + ': ' + resp.data.status + s2);
 		// Highlight # column red, {6-100%} -> 15%-30% lum
 		const parrot = isParrot(cells[2].textContent, cells[3].textContent, cells[4].textContent);
 		const kt = parrot ? {keytime: null, ktf: '-'} : adjustKeytime(s, tx);
-		c0.style.backgroundColor = indexColor(kt.ktf, kt.keytime, s.active == 1, s.wt == 1);
+		cells[0].style.backgroundColor = indexColor(kt.ktf, kt.keytime, s.active == 1, s.wt == 1);
 		// Highlight Keyed column red, {3-50+%} -> 5%-30% lum
 		setStatCell(cells[5], kt.ktf, keyedColor(kt.ktf, kt.keytime));
 		// Highlight Rx% column green, {3-50+%} -> 10%-30% lum
@@ -157,7 +160,30 @@ function updateFavStats(s, status) {
 			resort = true;
 	}
 	if(resort)
-		applyFavSort();
+		scheduleFavSort();
+}
+// Show when all of the nodes' stats were updated, and how many are active or were recently keyed
+function handleStatsDone(status) {
+	scanMsg(timestamp() + ': ' + status + ', ' + countRecentlyKeyed() + ' active/recently keyed');
+}
+// Count of the favorites keyed within KEYED_RECENT secs, ie. those with a red # column
+function countRecentlyKeyed() {
+	if(!ftbl)
+		return 0;
+	const time = unixtime();
+	let cnt = 0;
+	for(let r = 1; r < ftbl.rows.length; r++) {
+		const cells = ftbl.rows[r].cells;
+		const last = txTracker.last[cells[1].innerHTML];
+		if(last && time - last < KEYED_RECENT && !isParrot(cells[2].textContent, cells[3].textContent, cells[4].textContent))
+			cnt++;
+	}
+	return cnt;
+}
+// Sort the table once after any stats updates in progress, eg. all of the nodes in a multi-node response
+function scheduleFavSort() {
+	clearTimeout(favSortTmr);
+	favSortTmr = setTimeout(applyFavSort, 0);
 }
 // Update the # and Keyed columns from the time each node was last keyed, so they are correct even if the stats
 // scan has been stopped or delayed, eg. if the browser was asleep. Values for nodes that keyed during that time

@@ -129,6 +129,7 @@ function getFavsData($favsFile, $node, $astdb, &$msg) {
 	$favsCfg['label'] = array_map('trim', $favsCfg['label'] ?? []);
 	$favsCfg['cmd'] = array_map('trim', $favsCfg['cmd'] ?? []);
 	$favsnodes = [];
+	$ignored = 0;
 	foreach($favsCfg['cmd'] as $i => $c) {
 		$label = $favsCfg['label'][$i] ?? '';
 		if(!$c) {
@@ -137,6 +138,11 @@ function getFavsData($favsFile, $node, $astdb, &$msg) {
 			if(preg_match('/[0-9]{4,8}/', $c, $m) == 1) {
 				// Ignore duplicate node #s
 				if(array_search($m[0], $favsnodes) === false) {
+					// Ignore favorites beyond the max
+					if(count($favs) >= MAX_FAVS) {
+						$ignored++;
+						continue;
+					}
 					$favs[$i] = (object)['node'=>$m[0], 'label'=>$label, 'cmd'=>$c];
 					$favsnodes[] = $m[0];
 				}
@@ -147,6 +153,8 @@ function getFavsData($favsFile, $node, $astdb, &$msg) {
 	}
 	// if(count($favcmds))
 		// varDump($favcmds);
+	if($ignored)
+		$msg[] = error("Favorites limit of " . MAX_FAVS . " exceeded. $ignored favorite(s) at the end of $favsFile ignored.");
 	$msg[] = _count($favs) . " favorites read from $favsFile";
 	$favList = buildFavList($favs, $astdb);
 	return ['favs' => $favs, 'favcmds' => $favcmds, 'favList' => $favList, 'error' => $error];

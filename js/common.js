@@ -41,8 +41,34 @@ function convertRange(val, min, max) {
 // Stats values are numbers, or '-' (or missing) when the node has no data
 const isNum = v => v !== undefined && v !== null && isFinite(Number(v));
 
+// Local date and time as YYYY-MM-DD HH:MM:SS
+const pad2 = n => String(n).padStart(2, '0');
+function timestamp() {
+	const d = new Date();
+	return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' '
+		+ pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+}
+
 // Node numbers that ASL stats can be requested for. Skips private and EchoLink node#s.
 const isStatsNode = node => Number(node) >= 2000 && Number(node) < 3000000;
+
+// ASL stats can be requested for all of the nodes at once with the ASL multi-node stats endpoint (up to
+// MAX_STATS_NODES nodes), or for one node at a time. In that case, which also returns some data that the
+// multi-node endpoint doesn't, stats.php is sent the nodes one at a time and the Views' onStats() is called for each
+const USE_MULTINODE_STATS_ENDPOINT = true;
+const MAX_STATS_NODES = 500;
+
+// Multi-node stats request interval, given the secs since scanning started or resumed (eg. after the page was loaded,
+// or the PC woke from sleep). Every 5s for the first minute, then 10s, 15s after 2 mins, and 20s after 30 mins
+function calcMultiReqIntvl(secs) {
+	if(secs < 60)
+		return 5000;
+	if(secs < 120)
+		return 10000;
+	if(secs < 1800)
+		return 15000;
+	return 20000;
+}
 
 function calcReqIntvl(statsReqCnt, favsCnt) {
 	// Do initial stats requests quickly to populate Favs table then reduce request rate so if multiple
@@ -64,7 +90,10 @@ function calcReqIntvl(statsReqCnt, favsCnt) {
 // so that they have the same request timing and error handling. Options:
 //   url: the stats request URL
 //   getNodes(): returns the array of node#s to scan
-//   onStats(stats, status): called with the stats for each node, and the status message
+//   onStats(stats, status): called with the stats for each node. When using the multi-node endpoint it is called
+//     for each node in turn, with no status. The status message is sent to onStatsDone(), or onMsg() if not given,
+//     after all of the nodes have been updated
+//   onStatsDone(status): optional, called with the status message after all nodes' stats are updated
 //   onMsg(msg): optional, called with scan messages
 //   onError(msg): optional, called with HTTP errors, the first time one occurs
 //   onDebug(text): optional, called with debug text from the stats response
@@ -81,6 +110,7 @@ class StatsPoller {
 		this.err = false;  // Set once an HTTP error has been reported, until the next successful response
 		this.tmr = null;
 		this.due = 0;      // Time the next request is due
+		this.t0 = Date.now(); // Time scanning started or resumed
 	}
 	// Request the next node's stats in delay ms
 	start(delay) {
@@ -94,6 +124,7 @@ class StatsPoller {
 	// Start again in delay ms with the request rate starting over, eg. after going back online
 	restart(delay) {
 		this.reqCnt = 0;
+		this.t0 = Date.now();
 		this.start(delay);
 	}
 	request() {
@@ -102,6 +133,7 @@ class StatsPoller {
 		const late = Date.now() - this.due;
 		if(this.due && late > RESUME_LATE_MS) {
 			this.reqCnt = 0;
+			this.t0 = Date.now();
 			if(this.options.onResume)
 				this.options.onResume(Math.round(late / 1000));
 		}
@@ -117,7 +149,10 @@ class StatsPoller {
 		//statMsg('Requesting ASL Stats for ' + node + '...');
 		//var parms = 'node=' + rnodes.join(',');
 		this.reqCnt++;
-		post(this.options.url, {node: node}, (status, text) => this.handleResponse(status, text), 20000);
+		if(USE_MULTINODE_STATS_ENDPOINT)
+			post(this.options.url, {nodes: nodes.slice(0, MAX_STATS_NODES).join(',')}, (status, text) => this.handleResponse(status, text), 30000);
+		else
+			post(this.options.url, {node: node}, (status, text) => this.handleResponse(status, text), 20000);
 	}
 	handleResponse(status, text) {
 		if(status != 200) {
@@ -138,8 +173,12 @@ class StatsPoller {
 		}
 		if(data.debug && this.options.onDebug)
 			this.options.onDebug(data.debug);
+		if(data.statsList) {
+			this.handleStatsList(data.statsList, data.status);
+			return;
+		}
 		if(data.stats === undefined) {
-			if(data.retcode == 404) {
+			if(data.retcode == 404 && !USE_MULTINODE_STATS_ENDPOINT) {
 				this.msg('ASL Stats 404 response for node ' + data.node + '. Check node number.');
 				this.idx++;
 				this.start(calcReqIntvl(this.reqCnt, this.nodeCnt));
@@ -153,18 +192,31 @@ class StatsPoller {
 			return;
 		}
 		this.idx++;
-		// An error updating the display must not stop the scan
-		try {
-			this.options.onStats(data.stats, data.status);
-		} catch(e) {
-			this.msg('Stats update error: ' + e.message);
-		}
+		this.update(data.stats, data.status);
 		let tms = calcReqIntvl(this.reqCnt, this.nodeCnt);
 		// Don't request stats for same node more than every ~30s
 		if(tms * this.nodeCnt < 30000 && this.reqCnt >= 2 * this.nodeCnt)
 			tms = 30000 / this.nodeCnt;
 		this.start(tms);
 		this.err = false;
+	}
+	// A multi-node response: the stats of each node
+	handleStatsList(statsList, status) {
+		statsList.forEach(stats => this.update(stats));
+		if(this.options.onStatsDone)
+			this.options.onStatsDone(status);
+		else
+			this.msg(status);
+		this.start(calcMultiReqIntvl((Date.now() - this.t0) / 1000));
+		this.err = false;
+	}
+	// An error updating the display must not stop the scan
+	update(stats, status) {
+		try {
+			this.options.onStats(stats, status);
+		} catch(e) {
+			this.msg('Stats update error: ' + e.message);
+		}
 	}
 	// Report an error the first time it happens, and try the same node again in 15 secs
 	error(msg) {

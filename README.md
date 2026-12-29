@@ -132,6 +132,9 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 In Dec. '26 I started using Claude, which has enabled me to add new features much more quickly. Stay tuned for some cool new features coming in 2027.
 
 # Release Notes
+**v1.2 2026-12-28**<br>
+Update AllScan to use AllStarLink's new multi-nodes Stats API endpoint. This now enables the entire GUI to be updated within seconds rather than being limited to getting stats one node at a time and < 30 requests/minute. The multi-nodes Stats API is called once every 5s for the first minute after page load / resume, then every 10s for the next minute, every 15s until 30 minutes, and every 20s thereafter.
+
 **v1.19 2026-12-27**<br>
 Optimizations for potential cases where device/browser is asleep or there are changes in network connectivity, various error conditions, etc. Support gzip encoding of stats API responses.
 
