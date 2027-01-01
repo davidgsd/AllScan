@@ -1,7 +1,7 @@
 <?php
 // AllScan main includes & common functions
 // Author: David Gleason - AllScan.info
-$AllScanVersion = "v1.2";
+$AllScanVersion = "v1.21";
 require_once('Html.php');
 require_once('logUtils.php');
 require_once('timeUtils.php');
@@ -16,7 +16,7 @@ require_once('CfgModel.php');
 define('GET_CPU_TEMP', 'getCpuTemp');
 
 // Max number of favorites. Extra favorites in a favorites file are ignored, and none can be added if the file has
-// this many. This is the max number of nodes that the ASL multi-node stats API can return stats for in one request
+// this many. Note that live stats are only requested for the first MAX_STATS_NODES favorites (see stats/stats.php)
 define('MAX_FAVS', 500);
 
 // Enable files to be written with group writeable permissions

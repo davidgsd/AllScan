@@ -56,18 +56,13 @@ const isStatsNode = node => Number(node) >= 2000 && Number(node) < 3000000;
 // MAX_STATS_NODES nodes), or for one node at a time. In that case, which also returns some data that the
 // multi-node endpoint doesn't, stats.php is sent the nodes one at a time and the Views' onStats() is called for each
 const USE_MULTINODE_STATS_ENDPOINT = true;
-const MAX_STATS_NODES = 500;
+const MAX_STATS_NODES = 100; // ASL's limit. If there are more, only the first are requested
 
-// Multi-node stats request interval, given the secs since scanning started or resumed (eg. after the page was loaded,
-// or the PC woke from sleep). Every 5s for the first minute, then 10s, 15s after 2 mins, and 20s after 30 mins
-function calcMultiReqIntvl(secs) {
-	if(secs < 60)
-		return 5000;
-	if(secs < 120)
-		return 10000;
-	if(secs < 1800)
-		return 15000;
-	return 20000;
+// Multi-node stats request interval, given the # of requests since scanning started/resumed (eg. after
+// page load or device wakeup). Start at ~5s, plus an additional 1s per req, ending at 30s max
+// Add an additional 0-5 seconds for larger favorites lists to reduce stats server loading
+function calcMultiReqIntvl(statsReqCnt, favsCnt) {
+	return 1000 * (2 + Math.min(25, statsReqCnt) + Math.min(5, Math.floor(favsCnt / 20)));
 }
 
 function calcReqIntvl(statsReqCnt, favsCnt) {
@@ -207,7 +202,7 @@ class StatsPoller {
 			this.options.onStatsDone(status);
 		else
 			this.msg(status);
-		this.start(calcMultiReqIntvl((Date.now() - this.t0) / 1000));
+		this.start(calcMultiReqIntvl(this.reqCnt, this.nodeCnt));
 		this.err = false;
 	}
 	// An error updating the display must not stop the scan

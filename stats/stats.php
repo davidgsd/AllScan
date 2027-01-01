@@ -14,7 +14,7 @@ if(!readOk()) {
 	exit();
 }
 
-define('MAX_STATS_NODES', 500); // Max nodes the ASL multi-node stats API accepts in one request
+define('MAX_STATS_NODES', 100); // Max nodes the ASL multi-node stats API accepts in one request. Stats for any more are not requested
 define('STATS_ACTIVE_SECS', 600); // Multi-node stats have no registration status. Active = stats updated this recently
 
 // Filter and validate user input. 'node' requests one node's stats, 'nodes' (a comma-separated list) requests the
@@ -206,6 +206,9 @@ function parseStatsData($s, $data, $linkCnt, $time) {
 
 // If $json is given the request is a POST of that JSON text
 function doWebRequest($url, $parms, &$error, &$retcode, $json=null) {
+	global $AllScanVersion;
+	// ASL asks that stats API requests identify the app. PHP does not send a User-Agent by default
+	$userAgent = "AllScan $AllScanVersion";
 	//$httpCodes = [400 => 'Timeout', 403 => 'Forbidden', 404 => 'Error', 429 => 'Too Many Requests'];
 	if(function_exists('curl_init')) {
 		$ch = curl_init();
@@ -215,6 +218,7 @@ function doWebRequest($url, $parms, &$error, &$retcode, $json=null) {
 			CURLOPT_RETURNTRANSFER => true,
 			CURLOPT_CONNECTTIMEOUT => $timeout,
 			CURLOPT_TIMEOUT => $timeout,
+			CURLOPT_USERAGENT => $userAgent,
 			// Request compressed responses (all encodings curl supports, eg. gzip). They are decoded automatically
 			CURLOPT_ENCODING => '',
 		];
@@ -252,12 +256,13 @@ function doWebRequest($url, $parms, &$error, &$retcode, $json=null) {
 		curl_close($ch);
 	} else {
 		ini_set('default_socket_timeout', 10);
-		$ctx = null;
+		$opts = ['http' => ['protocol_version' => 1.1, 'user_agent' => $userAgent, 'header' => 'Connection: close']];
 		if($json !== null) {
-			$opts = ['http' => ['method' => 'POST', 'protocol_version' => 1.1, 'content' => $json,
-				'header' => "Content-Type: application/json\r\nAccept: application/json\r\nConnection: close"]];
-			$ctx = stream_context_create($opts);
+			$opts['http']['method'] = 'POST';
+			$opts['http']['content'] = $json;
+			$opts['http']['header'] = "Content-Type: application/json\r\nAccept: application/json\r\nConnection: close";
 		}
+		$ctx = stream_context_create($opts);
 		$result = @file_get_contents($url, false, $ctx);
 		// $http_response_header is not set if the request failed
 		preg_match('/([0-9])\d+/', $http_response_header[0] ?? '', $matches);

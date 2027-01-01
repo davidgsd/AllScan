@@ -311,7 +311,8 @@ function parseNode($fp, $rptStatus, $sawStatus) {
 			foreach($longRangeLinks as $line) {
 				$n = substr($line, 1);
 				$modes[$n]['mode'] = substr($line, 0, 1);
-				if(is_numeric($n) && $n >= 2000 && $n < 1000000)
+				// Only nodes connected in Transceive mode (T) are listed, not Monitor only (R) or Connecting (C) nodes
+				if($modes[$n]['mode'] === 'T' && is_numeric($n) && $n >= 2000 && $n < 1000000 && !in_array($n, $lnodes))
 					$lnodes[] = $n;
 			}
 		}
