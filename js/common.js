@@ -59,9 +59,11 @@ const USE_MULTINODE_STATS_ENDPOINT = true;
 const MAX_STATS_NODES = 100; // ASL's limit. If there are more, only the first are requested
 
 // Multi-node stats request interval, given the # of requests since scanning started/resumed (eg. after
-// page load or device wakeup). Start at ~5s, plus an additional 1s per req, ending at 30s max
-// Add an additional 0-5 seconds for larger favorites lists to reduce stats server loading
+// page load or device wakeup). Start at 2s after 1st request, then 5s plus an additional 1s per req, increasing
+// to 30s max. Add an additional 0-5 seconds for larger favorites lists to reduce stats server loading
 function calcMultiReqIntvl(statsReqCnt, favsCnt) {
+	if(statsReqCnt < 2)
+		return 2000;
 	return 1000 * (2 + Math.min(25, statsReqCnt) + Math.min(5, Math.floor(favsCnt / 20)));
 }
 
