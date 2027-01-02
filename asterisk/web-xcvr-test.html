@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>AllScan Web Transceiver SIP Test</title>
+	<style>
+		body { font: 16px sans-serif; margin: 2rem auto; max-width: 42rem; padding: 0 1rem; }
+		label { display: block; margin-top: 0.75rem; }
+		input { box-sizing: border-box; max-width: 100%; width: 28rem; }
+		button { margin: 1rem 0.5rem 0 0; padding: 0.5rem 1rem; }
+		#log { background: #eee; min-height: 8rem; overflow-wrap: anywhere; padding: 0.75rem; white-space: pre-wrap; }
+		#pttButton.ptt-on { background: #c33; color: #fff; }
+	</style>
+	<script src="../js/jssip.min.js"></script>
+	<script src="web-xcvr-test.js" defer></script>
+</head>
+<body>
+	<h1>AllScan Web Transceiver SIP Test</h1>
+	<p>Temporary test only. The local-node call can transmit over the radio when PTT is pressed; use only when authorized and safe. Use on the trusted LAN and remove the test page and credentials afterward.</p>
+	<label>WebSocket URL <input id="wsUrl" value="wss://q1.local:8089/ws" autocomplete="url"></label>
+	<label>SIP domain <input id="sipDomain" value="q1.local" autocomplete="url"></label>
+	<label>SIP username <input id="sipUser" value="allscan-test" autocomplete="username"></label>
+	<label>SIP password <input id="sipPassword" type="password" autocomplete="current-password"></label>
+	<button id="registerButton" type="button">Register</button>
+	<button id="callButton" type="button" disabled>Call Echo (700)</button>
+	<button id="nodeCallButton" type="button" disabled>Call Local ASL Node (701)</button>
+	<button id="pttButton" type="button" disabled aria-pressed="false">PTT OFF</button>
+	<button id="hangupButton" type="button" disabled>Hang Up</button>
+	<button id="unregisterButton" type="button" disabled>Unregister</button>
+	<p><audio id="remoteAudio" autoplay controls></audio></p>
+	<h2>Status</h2>
+	<pre id="log" aria-live="polite"></pre>
+</body>
+</html>

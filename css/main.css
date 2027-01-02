@@ -178,6 +178,43 @@ overflow-y:scroll;
 resize:both;
 color:#ccc;
 }
+.webxcvrControls {
+display:inline-flex;
+align-items:center;
+gap:4px;
+vertical-align:middle;
+margin:3px;
+}
+.webxcvrControls button {
+padding:4px 9px;
+color:#fff;
+background:#444;
+border:1px solid #666;
+border-radius:4px;
+cursor:pointer;
+}
+.webxcvrControls button:disabled {
+color:#888;
+background:#333;
+cursor:default;
+}
+.webxcvrControls button.webxcvr-connected {
+background:#176b2c;
+}
+.webxcvrControls button.webxcvr-keyed {
+background:#b22;
+animation:webxcvrBlink 0.2s steps(1, start) infinite;
+}
+.webxcvrControls button.webxcvr-rx {
+animation:webxcvrBlink 0.2s steps(1, start) infinite;
+}
+.webxcvrTimer {
+font:11px "Lucida Console",Courier,monospace;
+color:#ccc;
+}
+@keyframes webxcvrBlink {
+to { filter:brightness(0.45); }
+}
 #scanmsg {
 color:#999;
 margin:2px auto;

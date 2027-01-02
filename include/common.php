@@ -1,7 +1,7 @@
 <?php
 // AllScan main includes & common functions
 // Author: David Gleason - AllScan.info
-$AllScanVersion = "v1.21";
+$AllScanVersion = "v1.22";
 require_once('Html.php');
 require_once('logUtils.php');
 require_once('timeUtils.php');
@@ -67,13 +67,18 @@ function asInit(&$msg) {
 }
 
 function htmlInit($title) {
-	global $html, $urlbase, $AllScanVersion;
+	global $html, $urlbase, $AllScanVersion, $gCfg, $subdir;
+	$webXcvrScripts = '';
+	if($subdir === '' && adminUser() && !empty($gCfg[webxcvrPass]))
+		$webXcvrScripts = "<script src=\"$urlbase/js/jssip.min.js?v=$AllScanVersion\" defer></script>" . NL
+			. "<script src=\"$urlbase/js/webxcvr.js?v=$AllScanVersion\" defer></script>" . NL;
 	echo $html->htmlOpen($title)
-		.	"<link href=\"$urlbase/css/main.css\" rel=\"stylesheet\" type=\"text/css\">" . NL
+		.	"<link href=\"$urlbase/css/main.css?v=$AllScanVersion\" rel=\"stylesheet\" type=\"text/css\">" . NL
 		.	"<link href=\"$urlbase/favicon.ico\" rel=\"icon\" type=\"image/x-icon\">" . NL
 		.	'<meta name="viewport" content="width=device-width, initial-scale=0.6">' . NL
 		.	"<script src=\"$urlbase/js/common.js?v=$AllScanVersion\"></script>" . NL
 		.	"<script src=\"$urlbase/js/main.js?v=$AllScanVersion\"></script>" . NL
+		.	$webXcvrScripts
 		.	'</head>' . NL;
 }
 

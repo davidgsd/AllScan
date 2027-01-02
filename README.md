@@ -12,6 +12,7 @@ See [Screenshot.png](https://github.com/davidgsd/AllScan/blob/main/screenshot.pn
 These features give AllStar nodes similar memory management and scan capabilities that analog radios have had for decades. AllScan is mobile-friendly and optimized for ease of use on both small and large screens. AllScan follows the latest web development standards, with PHP, JavaScript, SQL, HTML, and CSS cleanly partitioned, runs on ASL and HamVOIP, and is simple to install, configure, and update.
 
 AllScan supports favorites.ini file entries that refer to connecting to nodes eg. 'cmd[] = "rpt cmd %node% ilink 3 [node#]"' but may also support other types of commands in the future.
+The main dashboard can also provide a browser SIP/WebRTC connection with PTT to the local ASL node when the SIP endpoint is configured. WebXcvr controls require Admin or Superuser permission.
 
 As AllScan receives data from the ASL stats server it updates the Favorites Table rows with color coded details showing the following:
 
@@ -132,6 +133,9 @@ As of version 0.65, AllScan implements the main features I originally planned, a
 In Dec. '26 I started using Claude, which has enabled me to add new features much more quickly. Stay tuned for some cool new features coming in 2027.
 
 # Release Notes
+**v1.22 2027-01-02**<br>
+Added standard SIP-authenticated browser WebRTC audio and PTT controls for the local ASL node.
+
 **v1.21 2026-12-31**<br>
 AllStarLink has updated the multi-node statistics API call to accept a max of 100 nodes. For favorites lists of more than 100 nodes (not including private or EchoLink node #s), stats will now be retrieved for only the first 100 nodes in the favorites file. Optimize stats request timing: Request interval starts out around 5 seconds but increases by an additional 1s per request, to a maximum of 30s intervals.
 

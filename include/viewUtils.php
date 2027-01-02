@@ -99,6 +99,21 @@ function showNodeCtrlForm() {
 ';
 	else
 		echo '<input type=hidden id="localnode" name="localnode" value="' . $node . '">' . NL;
+	if(adminUser() && !empty($gCfg[webxcvrPass])) {
+		$webXcvrConfig = [
+			'username' => $gCfg[webxcvrUser],
+			'password' => $gCfg[webxcvrPass],
+			'port' => (int)$gCfg[webxcvrPort]
+		];
+		echo '<div class="webxcvrControls">'
+			. '<button type="button" id="webxcvrConnect">Connect</button> '
+			. '<button type="button" id="webxcvrPtt" aria-pressed="false" disabled>PTT</button>'
+			. '<span id="webxcvrTimer" class="webxcvrTimer" hidden>00:00</span>'
+			. '<audio id="webxcvrAudio" autoplay playsinline hidden></audio>'
+			. '</div>'
+			. '<script>window.webXcvrConfig = ' . json_encode($webXcvrConfig,
+				JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';</script>' . NL;
+	}
 }
 
 function showSetNodeInfoForm() {

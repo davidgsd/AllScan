@@ -25,6 +25,10 @@ function showCfgs($cfgs) {
 			$updated = $nullVal;
 		}
 		$def = $gCfgDef[$id];
+		if($id === webxcvrPass) {
+			$val = $val === '' ? '[Default]' : '[Set]';
+			$def = '[Not Set]';
+		}
 		if($gCfgVals[$id]) {
 			$val = $gCfgVals[$id][$val];
 			$def = $gCfgVals[$id][$def];
@@ -69,7 +73,9 @@ function showForms($cfg) {
 		// Show Edit form
 		$form->fieldsetLegend = EDIT_CFG;
 		$form->submit = [EDIT_CFG, CANCEL];
-		if($gCfgVals[$id]) {
+		if($id === webxcvrPass) {
+			$ctrl = ['p' => ['val']];
+		} elseif($gCfgVals[$id]) {
 			$ctrl = ['select' => ['val', $gCfgVals[$id], $val]];
 		} else {
 			if(is_array($val))
@@ -79,6 +85,8 @@ function showForms($cfg) {
 		$form->fields = [
 			'Cfg Name' => ['r' => ['name', $gCfgName[$id]]],
 			'Value' => $ctrl];
+		if($id === webxcvrPass)
+			$form->note = 'Leave blank to keep the current password. Set to Default to clear it.';
 		$form->id = 'editCfgForm';
 		$form->hiddenFields['cfg_id'] = $id;
 		echo htmlForm($form) . BR;

@@ -20,6 +20,9 @@ define('amipass', 11);
 define('cmdbuttons', 12);
 define('updatecheck', 13);
 define('schedulerEnabled', 14);
+define('webxcvrUser', 15);
+define('webxcvrPass', 16);
+define('webxcvrPort', 17);
 
 // Global Cfgs Default Values
 $gCfgDef = [
@@ -36,7 +39,10 @@ $gCfgDef = [
 	amipass => '',
 	cmdbuttons => [],
 	updatecheck => 1,
-	schedulerEnabled => 0
+	schedulerEnabled => 0,
+	webxcvrUser => 'allscan-webxcvr',
+	webxcvrPass => '',
+	webxcvrPort => 8089
 ];
 
 $gCfgName = [
@@ -53,7 +59,10 @@ $gCfgName = [
 	amipass => 'AMI Pass',
 	cmdbuttons => 'Custom Cmd Buttons',
 	updatecheck => 'Check For Updates',
-	schedulerEnabled => 'Scheduled Connects'
+	schedulerEnabled => 'Scheduled Connects',
+	webxcvrUser => 'SIP User Name',
+	webxcvrPass => 'SIP Pass',
+	webxcvrPort => 'SIP WS Port'
 ];
 
 $publicPermissionVals = [
@@ -79,7 +88,10 @@ $gCfgVals = [
 	amipass => null,
 	cmdbuttons => null,
 	updatecheck => $checkboxVals,
-	schedulerEnabled => $checkboxVals
+	schedulerEnabled => $checkboxVals,
+	webxcvrUser => null,
+	webxcvrPass => null,
+	webxcvrPort => null
 ];
 
 // Global Cfgs structure

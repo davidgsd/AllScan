@@ -48,6 +48,7 @@ $view->showCfgs($gCfg);
 p("Node Number and AMI Cfgs default to values in /etc/asterisk/ rpt.conf and manager.conf if not set here.");
 p("Scheduled Connects is off by default. Enable to turn on the node schedule button");
 p("Call Sign, Location, and Node Title default to fields in astdb.txt if not set here.");
+p("Web Transceiver currently requires manual setup of a dedicated Asterisk PJSIP WebRTC endpoint and dialplan extension 701. Controls are shown only to Admin/Superuser users when a SIP password is configured. The browser receives that SIP password for registration, so use credentials dedicated to this feature. The AllScan page must be served over HTTPS for microphone access.");
 $view->showForms($cfg ?? null);
 echo '</div>' . BR. NL;
 
@@ -210,8 +211,30 @@ function processForm($Submit, $cfg, &$msg) {
 			$cfg->val = $gCfg[$cfg->cfg_id];
 			return $cfg;
 		} else {
+			if($id === webxcvrPass && $val === '') {
+				$msg[] = 'SIP password unchanged';
+				return null;
+			}
+			if(!is_string($val)) {
+				$msg[] = error('Invalid Cfg value');
+				return null;
+			}
+			if($id === webxcvrUser && !preg_match('/^[A-Za-z0-9_.-]{1,64}$/', $val)) {
+				$msg[] = error('SIP User Name must be 1 to 64 letters, numbers, dots, underscores, or hyphens.');
+				return null;
+			}
+			if($id === webxcvrPass && (strlen($val) < 12 || strlen($val) > 128 ||
+				preg_match('/[\r\n\x00]/', $val))) {
+				$msg[] = error('SIP Pass must be 12 to 128 characters and cannot contain line breaks.');
+				return null;
+			}
+			if($id === webxcvrPort && (!ctype_digit($val) || (int)$val < 1 || (int)$val > 65535)) {
+				$msg[] = error('SIP WS Port must be a number from 1 to 65535.');
+				return null;
+			}
 			// Currently none of the cfgs should need to contain html
-			$val = strip_tags($val);
+			if($id !== webxcvrPass)
+				$val = strip_tags($val);
 			// Convert array cfgs from csv / validate enumerated cfgs
 			if(is_array($gCfgDef[$id])) {
 				$val = csvToArray($val);
