@@ -14,6 +14,8 @@ These features give AllStar nodes similar memory management and scan capabilitie
 AllScan supports favorites.ini file entries that refer to connecting to nodes eg. 'cmd[] = "rpt cmd %node% ilink 3 [node#]"' but may also support other types of commands in the future.
 The main dashboard can also provide a browser SIP/WebRTC connection with PTT to the local ASL node when the SIP endpoint is configured. WebXcvr controls require Admin or Superuser permission.
 
+The installer offers optional WebXcvr setup, including individual Asterisk configuration approvals and optional firewall rules. A trusted HTTPS connection is required for browser microphone access; WebRTC also needs a reachable WSS port and RTP media ports. Disabling WebXcvr leaves firewall rules in place because other services may use them.
+
 As AllScan receives data from the ASL stats server it updates the Favorites Table rows with color coded details showing the following:
 
 Color codes for '#' column:

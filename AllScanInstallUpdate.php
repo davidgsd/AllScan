@@ -1,6 +1,6 @@
 #!/usr/bin/php
 <?php
-$AllScanInstallerUpdaterVersion = "1.32";
+$AllScanInstallerUpdaterVersion = "1.33";
 $asurl = 'https://github.com/davidgsd/AllScan';
 define('NL', "\n");
 // Execute this script by running "sudo ./AllScanInstallUpdate.php" from any directory.
@@ -123,9 +123,13 @@ if(!empty($inis)) {
 checkDbDir();
 checkSmDir();
 
+$osRelease = is_file('/etc/os-release') ? parse_ini_file('/etc/os-release') : [];
+$osName = $osRelease['PRETTY_NAME'] ?? 'Unknown OS';
+msg("Operating System: $osName");
 msg("PHP Version: " . phpversion());
 $astver = trim(shell_exec('asterisk -V') ?? 'Unknown');
 msg("Asterisk/ASL Version: " . $astver);
+showAslNodeInfo($astver);
 
 // Confirm necessary php extensions are installed
 msg("Checking OS packages and PHP extensions...");
@@ -135,25 +139,7 @@ if(!class_exists('SQLite3')) {
 		."You may also need to enable the pdo_sqlite and sqlite3 extensions in php.ini.");
 }
 
-msg("Would you like to check for OS/package updates?" . NL
-	."If you recently updated your system or if everything is working great you do not need to do this now. " . NL
-	."The update process can cause some software packages to stop working or require config file updates." . NL
-	."DO NOT PROCEED WITH THIS STEP IF YOU'RE NOT SURE OR ARE NOT AN AUTHORIZED SERVER ADMIN." . NL
-	."Otherwise it is recommended to ensure your system is up-to-date.");
-$s = readline("Enter 'y' to proceed, any other key to skip this step: ");
-if($s === 'y') {
-	if(is_executable('/usr/bin/apt-get')) {
-		passthruCmd("apt-get -y update");
-		passthruCmd("apt-get upgrade");
-	} elseif(is_executable('/usr/bin/yum')) {
-		passthruCmd("yum -y update");
-		passthruCmd("yum upgrade");
-	} elseif(is_executable('/usr/bin/pacman')) {
-		passthruCmd("pacman -Syu");
-		passthruCmd("pacman -S php-sqlite");
-	}
-	restartWebServer();
-}
+checkOsUpdates();
 
 // if ASL3, make sure astdb.txt is available, and sqlite3 and avahi-daemon are set up
 if(is_executable('/usr/bin/apt')) {
@@ -255,6 +241,17 @@ if(!$ls0) {
 	msg("See $webdir/$asdir/docs/rpt.conf and extensions.conf for DTMF command setup notes.");
 }
 
+$webXcvrHelper = __DIR__ . '/_tools/webXcvrInstaller.php';
+if(!is_file($webXcvrHelper))
+	$webXcvrHelper = "$webdir/$asdir/_tools/webXcvrInstaller.php";
+if(is_file($webXcvrHelper)) {
+	require_once($webXcvrHelper);
+	$oldUmask = umask(0077);
+	webXcvrInstaller($webdir, $asdir);
+	umask($oldUmask);
+} else
+	msg("WebXcvr setup unavailable: installer helper not found in this AllScan installation.");
+
 // Scheduled connect/disconnect support is disabled by default. An admin can enable it with the
 // Scheduled Connects cfg on the Cfgs page. Just make sure the runner script is executable so that it can be enabled there.
 $runner = "$webdir/$asdir/_tools/runSchedule.php";
@@ -311,6 +308,153 @@ if($dlfiles) {
 exit();
 
 // ---------------------------------------------------
+
+function checkOsUpdates() {
+	if(is_executable('/usr/bin/apt-get')) {
+		$last = lastAptUpgradeTime();
+		if($last === false) {
+			$stamp = '/var/lib/apt/periodic/update-success-stamp';
+			$last = is_file($stamp) ? filemtime($stamp) : false;
+		}
+		$age = $last ? floor((time() - $last) / 86400) : null;
+		if($age === null)
+			msg("Last OS package update: Unknown.");
+		else
+			msg("Last OS package update/check: " . date('Y-m-d H:i:s', $last) . " ($age days ago).");
+		if($age !== null && $age <= 5) {
+			msg("The last recorded package operation/check was within 5 days; skipping the OS upgrade prompt.");
+			return;
+		}
+		msg("OS package updates are older than 5 days or the last update time is unknown.");
+		msg("Running apt update/upgrade can change system packages and may require configuration changes.");
+		if(askYes("Run 'apt-get update' and then review/approve 'apt-get upgrade'? [y/N]: ")) {
+			if(!passthruCmd("apt-get update")) {
+				msg("apt-get update failed; package upgrade was not started.");
+				return;
+			}
+			if(passthruCmd("apt-get upgrade"))
+				restartWebServer();
+			else
+				msg("apt-get upgrade did not complete; restart the web server manually if required.");
+		}
+		return;
+	}
+	if(is_executable('/usr/bin/yum')) {
+		msg("Package manager: yum. Automatic OS update check is not configured for this platform.");
+	} elseif(is_executable('/usr/bin/pacman')) {
+		msg("Package manager: pacman. Automatic OS update check is not configured for this platform.");
+	}
+}
+
+function lastAptUpgradeTime() {
+	$files = array_merge(
+		glob('/var/log/apt/history.log*') ?: [],
+		glob('/var/log/dpkg.log*') ?: []
+	);
+	$latest = false;
+	foreach($files as $file) {
+		if(!is_file($file) || !is_readable($file))
+			continue;
+		$lines = str_ends_with($file, '.gz') ? @gzfile($file) : @file($file);
+		if(!$lines)
+			continue;
+		foreach($lines as $line) {
+			$timestamp = false;
+			if(preg_match('/^Start-Date:\s*(.+)$/', trim($line), $m))
+				$timestamp = strtotime($m[1]);
+			elseif(preg_match('/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\s+upgrade\s/', $line, $m))
+				$timestamp = strtotime($m[1] . ' ' . $m[2]);
+			if($timestamp && (!$latest || $timestamp > $latest))
+				$latest = $timestamp;
+		}
+	}
+	return $latest;
+}
+
+function showAslNodeInfo($asteriskVersion) {
+	if(!is_file('/etc/asterisk/rpt.conf')) {
+		msg("ASL node configuration: /etc/asterisk/rpt.conf not found; ASL3 node details unavailable.");
+		return;
+	}
+	$asl3 = stripos($asteriskVersion, 'asl3') !== false;
+	if(is_executable('/usr/bin/dpkg-query')) {
+		$pkgVersion = trim(shell_exec('dpkg-query -W -f="%v" asl3-asterisk-config 2>/dev/null') ?? '');
+		if($pkgVersion !== '') {
+			$asl3 = true;
+			msg("ASL3 package version: $pkgVersion");
+		}
+	}
+	msg("ASL3 detected: " . ($asl3 ? 'yes' : 'no / not identified'));
+	$sections = parseAsteriskSections('/etc/asterisk/rpt.conf');
+	$nodes = [];
+	foreach($sections as $section => $values) {
+		if(!preg_match('/^[0-9]{1,8}$/', $section))
+			continue;
+		if(isset($values['disable']) && in_array(strtolower($values['disable']), ['yes', 'true', '1'], true))
+			continue;
+		$nodes[] = $section;
+		$rxchannel = $values['rxchannel'] ?? '(not specified)';
+		$driver = 'unknown';
+		if(preg_match('/^(simpleusb|usbradio|dahdi|radio|pjsip|iax2|echolink)\//i', $rxchannel, $m))
+			$driver = strtolower(trim($m[1]));
+		msg("Enabled rpt.conf node $section: channel driver $driver; rxchannel $rxchannel");
+		if($driver === 'simpleusb' || $driver === 'usbradio')
+			showRadioChannelSettings($driver, $rxchannel, $values);
+	}
+	if(!$nodes)
+		msg("No numeric node sections found in /etc/asterisk/rpt.conf.");
+}
+
+function parseAsteriskSections($file) {
+	$sections = [];
+	if(!is_readable($file))
+		return $sections;
+	$section = '';
+	foreach(file($file, FILE_IGNORE_NEW_LINES) as $line) {
+		$line = trim(preg_replace('/[;#].*$/', '', $line));
+		if($line === '' || $line[0] === '#')
+			continue;
+		if(preg_match('/^\[([^\]]+)\]/', $line, $m)) {
+			$section = strtolower(trim($m[1]));
+			$sections[$section] ??= [];
+			continue;
+		}
+		if($section !== '' && preg_match('/^([A-Za-z0-9_.-]+)\s*=\s*(.*)$/', $line, $m))
+			$sections[$section][strtolower($m[1])] = trim($m[2]);
+	}
+	return $sections;
+}
+
+function showRadioChannelSettings($driver, $rxchannel, $nodeValues) {
+	$file = "/etc/asterisk/$driver.conf";
+	if(!is_readable($file)) {
+		msg("  Radio settings: $file not readable or not found.");
+		return;
+	}
+	$device = preg_replace('/^' . preg_quote($driver, '/') . '\//i', '', $rxchannel);
+	$sections = parseAsteriskSections($file);
+	$settings = ['duplex', 'carrierfrom', 'ctcssfrom', 'txmixa', 'txmixb', 'rxmixset'];
+	$found = [];
+	if(isset($sections[strtolower($device)]))
+		$found = $sections[strtolower($device)];
+	if(!$found && isset($sections['general']))
+		$found = $sections['general'];
+	$reported = [];
+	foreach($settings as $key) {
+		if(array_key_exists($key, $nodeValues))
+			$reported[] = "$key=" . $nodeValues[$key];
+		elseif(array_key_exists($key, $found))
+			$reported[] = "$key=" . $found[$key];
+		else
+			$reported[] = "$key=(not set)";
+	}
+	msg("  Radio channel settings ($file [$device]): " . ($reported ? implode(', ', $reported) : 'not found in matching stanza'));
+}
+
+function askYes($prompt) {
+	$answer = trim(strtolower(readline($prompt)));
+	return $answer === 'y' || $answer === 'yes';
+}
 
 function checkUpdate(&$ver) {
 	global $asdir, $asurl;
